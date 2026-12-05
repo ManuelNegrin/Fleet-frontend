@@ -10,6 +10,7 @@ const links = [
   ["/vehiculos", "Vehículos", "vehicles.read"],
   ["/choferes", "Choferes", "drivers.read"],
   ["/combustible", "Combustible", "fuel_tickets.read"],
+  ["/consumos", "Consumos", "fuel_tickets.read"],
   ["/taller", "Órdenes de taller", "work_orders.read"],
   ["/admin", "Administración", "users.manage"],
   ["/perfil", "Mi perfil", null],

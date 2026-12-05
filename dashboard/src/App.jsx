@@ -14,6 +14,7 @@ import { TripsPage, WorkOrderDetailPage, WorkOrdersPage } from "./components/pag
 import { TripDetailPage, VehicleDetailPage, VehiclesPage } from "./components/pages/FleetPages";
 import { DriverDetailPage, DriversPage, FuelTicketDetailPage, FuelTicketsPage } from "./components/pages/ManagementPages";
 import { CustomerDetailPage, CustomersPage } from "./components/pages/CustomerPages";
+import ConsumptionPage from "./components/pages/ConsumptionPage";
 
 function PlatformRedirect() {
   const { logout } = useAuth();
@@ -47,6 +48,9 @@ export default function App() {
     <Route element={<ProtectedRoute />}>
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
+        <Route element={<ProtectedRoute permission="fuel_tickets.read" />}>
+          <Route path="consumos" element={<ConsumptionPage />} />
+        </Route>
         {modules.map(([path, permission, Page, Detail]) => (
           <Route key={path} element={<ProtectedRoute permission={permission} />}>
             <Route path={path} element={createElement(Page)}>
