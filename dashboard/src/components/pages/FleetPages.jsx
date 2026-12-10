@@ -7,6 +7,7 @@ import { confirmToast } from "../ConfirmationToast";
 import FormField from "../FormField";
 import { RecordFilters, RecordFormScreen, RecordListHeader } from "./RecordScreens";
 import useRecordEditor from "./useRecordEditor";
+import TripGuidesPanel from "../trips/TripGuidesPanel";
 
 const vehicleStatusLabels = { available: "Disponible", in_trip: "En viaje", in_service: "En servicio", maintenance: "En taller", inactive: "Inactivo" };
 const tripStatusLabels = { pending: "Pendiente", in_progress: "En curso", completed: "Completado", cancelled: "Cancelado" };
@@ -116,7 +117,7 @@ export function TripDetailPage() {
   if (loading) return <div className="card card-body text-muted">Cargando viaje...</div>;
   if (!trip) return <div className="card card-body"><p>El viaje no fue encontrado.</p><button className="btn btn-outline-primary align-self-start" onClick={() => navigate("/viajes")}>Volver a viajes</button></div>;
   const rows = [["Consumo asociado", trip.fuelConsumption?.length ? trip.fuelConsumption.map(c => `${c.licensePlate}: ${Number(c.kmPerLiter).toFixed(2)} km/l${c.shared ? " (intervalo compartido)" : ""}${c.needsReview ? " · Revisar camión" : ""}`).join("; ") : "Sin datos suficientes"], ["Cliente", trip.customer?.name || "-"], ["Estado", tripStatusLabels[trip.status] || trip.status], ["Fecha de carga", displayDate(trip.departureAt)], ["Fecha de descarga", displayDate(trip.unloadingAt)], ["Fecha de finalización", displayDate(trip.arrivalAt)], ["Camion", trip.truck?.licensePlate || "Sin asignar"], ["Remolque", trip.trailer?.licensePlate || "-"], ["Chofer", trip.driver?.fullName || "-"], ["Carga", trip.cargoType === "container" ? "Contenedor" : "Camara de frio"], ["Numero de contenedor", trip.containerNumber || "-"], ["Virada / rotacion", trip.rotation || "-"]];
-  return <><div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4"><h1 className="h3 mb-0">Detalle de viaje</h1><button className="btn btn-outline-primary" onClick={() => navigate("/viajes")}>Volver a viajes</button></div><div className="card shadow-sm"><div className="card-header"><strong>{trip.origin} - {trip.destination}</strong></div><div className="card-body"><div className="row g-3">{rows.map(([label, value]) => <div className="col-md-4" key={label}><div className="small text-muted">{label}</div><div>{value}</div></div>)}<div className="col-12"><div className="small text-muted">Notas</div><div>{trip.notes || "Sin notas."}</div></div></div></div></div></>;
+  return <><div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4"><h1 className="h3 mb-0">Detalle de viaje</h1><button className="btn btn-outline-primary" onClick={() => navigate("/viajes")}>Volver a viajes</button></div><div className="card shadow-sm"><div className="card-header"><strong>{trip.origin} - {trip.destination}</strong></div><div className="card-body"><div className="row g-3">{rows.map(([label, value]) => <div className="col-md-4" key={label}><div className="small text-muted">{label}</div><div>{value}</div></div>)}<div className="col-12"><div className="small text-muted">Notas</div><div>{trip.notes || "Sin notas."}</div></div></div></div></div><TripGuidesPanel key={trip.id} trip={trip} /></>;
 }
 
 export function VehicleDetailPage() {

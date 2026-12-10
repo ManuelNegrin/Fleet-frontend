@@ -1,6 +1,6 @@
-import { readSession } from "./session";
+import { readSession } from "./session.js";
 
-const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+const API_URL = (import.meta.env?.VITE_API_URL || "").replace(/\/$/, "");
 
 export class ApiError extends Error {
   constructor(status, message, payload) {
@@ -24,6 +24,7 @@ export const apiFetch = async (endpoint, options = {}) => {
     method: options.method || "GET",
     headers,
     body: options.body ? JSON.stringify(options.body) : undefined,
+    signal: options.signal,
   });
   const contentType = response.headers.get("content-type") || "";
   const payload = contentType.includes("application/json") ? await response.json() : null;

@@ -7,6 +7,11 @@ import { confirmToast } from "../ConfirmationToast";
 import FormField from "../FormField";
 import { RecordFilters, RecordFormScreen, RecordListHeader } from "./RecordScreens";
 import useRecordEditor from "./useRecordEditor";
+import { createGuideAttempt, isGuideAbort, uploadTripGuide } from "../../services/tripGuides";
+import TripGuideFileField from "../trips/TripGuideFileField";
+import TripGuideModal from "../trips/TripGuideModal";
+import TripGuidesPanel from "../trips/TripGuidesPanel";
+import useTripGuideCompletion from "../trips/useTripGuideCompletion";
 
 const statuses = {
   pending: "Pendiente",
@@ -129,8 +134,19 @@ export function TripsPage() {
   });
   const { editing, form, setForm } = editor;
   const idempotencyKey = useRef(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const submitLock = useRef(false);
+  const [submissionKey, setSubmissionKey] = useState(null);
+  const isSubmitting = submissionKey === editor.key;
+  const submitLock = useRef(null);
+  const [creation, setCreation] = useState(null);
+  const createdTrip = creation?.routeKey === editor.key ? creation.trip : null;
+  const [guideSelection, setGuideSelection] = useState(null);
+  const guideAttempt = guideSelection?.routeKey === editor.key ? guideSelection.attempt : null;
+  const guideSelectionError = guideSelection?.routeKey === editor.key ? guideSelection.error : "";
+  const [uploadStatus, setUploadStatus] = useState(null);
+  const guideError = uploadStatus?.routeKey === editor.key ? uploadStatus.error : "";
+  const guideStage = uploadStatus?.routeKey === editor.key ? uploadStatus.stage : "";
+  const guideCompletion = useTripGuideCompletion(editor.key);
+  useEffect(() => () => submitLock.current?.abort(), [editor.key]);
   const [truckAssignments, setTruckAssignments] = useState({});
   const [filters, setFilters] = useState(emptyFilters);
 
@@ -240,52 +256,83 @@ export function TripsPage() {
     containerNumber:
       form.cargoType === "container" ? form.containerNumber : null,
   });
-  const submit = async (event) => {
-    event.preventDefault();
-    if (submitLock.current) return;
-    submitLock.current = true;
-    setIsSubmitting(true);
+  const selectGuide = (file) => {
+    setUploadStatus(null);
+    try { setGuideSelection({ routeKey: editor.key, attempt: file ? createGuideAttempt(file) : null, error: "" }); }
+    catch (error) { setGuideSelection({ routeKey: editor.key, attempt: null, error: error.message }); }
+  };
+  const performSubmit = async ({ signal, skipGuide = false, throwErrors = false } = {}) => {
+    if (submitLock.current && !submitLock.current.signal.aborted) return;
+    const operation = new AbortController(); submitLock.current = operation;
+    const abort = () => operation.abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) operation.abort();
+    setSubmissionKey(editor.key);
+    setUploadStatus(null);
+    let savedTrip = createdTrip;
     try {
       const body = prepare();
       if (editing) {
-        toast.info("Actualizando viaje...");
-        await apiFetch(`/api/viajes/${editing.id}`, { method: "PUT", body });
+        if (guideAttempt && !skipGuide) {
+          await uploadTripGuide(editing.id, guideAttempt, { signal: operation.signal, onStage: (stage) => setUploadStatus({ routeKey: editor.key, stage }) });
+          guideCompletion.saved();
+        }
+        if (!signal) toast.info("Actualizando viaje...");
+        await apiFetch(`/api/viajes/${editing.id}`, { method: "PUT", body, signal: operation.signal });
         toast.success("Viaje actualizado.");
       } else {
-        if (idempotencyKey.current?.routeKey !== editor.key) {
-          idempotencyKey.current = { routeKey: editor.key, value: createIdempotencyKey() };
+        if (!savedTrip) {
+          if (idempotencyKey.current?.routeKey !== editor.key) {
+            idempotencyKey.current = { routeKey: editor.key, value: createIdempotencyKey() };
+          }
+          savedTrip = await apiFetch("/api/viajes", {
+            method: "POST", headers: { "Idempotency-Key": idempotencyKey.current.value },
+            body: { ...body, status: "pending" }, signal: operation.signal,
+          });
+          if (operation.signal.aborted) return;
+          setCreation({ routeKey: editor.key, trip: savedTrip });
+          // The trip exists even if its attachment fails or the user goes Back.
+          // Keep the retained list/resource collections in sync immediately.
+          Promise.all([trips.refresh(), vehicles.refresh()]);
         }
-        await apiFetch("/api/viajes", {
-          method: "POST",
-          headers: { "Idempotency-Key": idempotencyKey.current.value },
-          body: { ...body, status: "pending" },
+        if (guideAttempt && !skipGuide) await uploadTripGuide(savedTrip.id, guideAttempt, {
+          signal: operation.signal, onStage: (stage) => setUploadStatus({ routeKey: editor.key, stage }),
         });
         idempotencyKey.current = null;
-        toast.success("Viaje creado. El remolque quedó En viaje.");
+        toast.success(guideAttempt?.confirmed ? "Viaje creado con guía adjunta. El remolque quedó En viaje." : "Viaje creado. El remolque quedó En viaje.");
       }
+      if (operation.signal.aborted) return;
       editor.close();
       await refresh();
     } catch (value) {
-      fail(value);
+      if (isGuideAbort(value) || operation.signal.aborted) return;
+      const message = !editing && savedTrip ? `El viaje ya está creado. No se pudo adjuntar la guía: ${value.message}`
+        : guideAttempt?.confirmed ? `La guía quedó adjunta, pero no se guardaron los cambios del viaje. ${value.message}` : value.message;
+      setUploadStatus({ routeKey: editor.key, error: message });
+      if (throwErrors) throw value;
+      toast.error(message);
     } finally {
-      submitLock.current = false;
-      setIsSubmitting(false);
+      signal?.removeEventListener("abort", abort);
+      if (submitLock.current === operation) { submitLock.current = null; setSubmissionKey(null); }
     }
   };
-  const updateTrip = async (id, body, message) => {
-    toast.info("Actualizando viaje...");
-    try {
-      await apiFetch(`/api/viajes/${id}`, { method: "PUT", body });
-      toast.success(message);
-      refresh();
-    } catch (value) {
-      fail(value);
-    }
+  const submit = async (event) => {
+    event.preventDefault();
+    if (guideSelectionError || isSubmitting) return;
+    if (editing && form.status === "completed" && editing.status !== "completed" && !guideAttempt) {
+      await guideCompletion.request(editing, (signal) => performSubmit({ signal, skipGuide: true, throwErrors: true }));
+    } else await performSubmit();
+  };
+  const updateTrip = async (id, body, message, signal) => {
+    if (!signal) toast.info("Actualizando viaje...");
+    await apiFetch(`/api/viajes/${id}`, { method: "PUT", body, signal });
+    toast.success(message);
+    await refresh();
   };
   const assignTruck = (trip) => {
     const truckVehicleId = truckAssignments[trip.id];
     if (!truckVehicleId) return toast.error("Selecciona un camion disponible.");
-    updateTrip(trip.id, { truckVehicleId }, "Camion asignado.");
+    updateTrip(trip.id, { truckVehicleId }, "Camion asignado.").catch(fail);
   };
   const start = (trip) => {
     const truckVehicleId = trip.truckVehicleId || truckAssignments[trip.id];
@@ -295,14 +342,15 @@ export function TripsPage() {
       trip.id,
       { truckVehicleId, status: "in_progress" },
       "Viaje iniciado. Camion y remolque quedaron En viaje.",
-    );
+    ).catch(fail);
   };
   const complete = (trip) =>
-    updateTrip(
+    guideCompletion.request(trip, (signal) => updateTrip(
       trip.id,
       { status: "completed", arrivalAt: new Date().toISOString().slice(0, 10) },
       "Viaje completado. Las unidades fueron liberadas.",
-    );
+      signal,
+    ));
   const cancel = (trip) =>
     confirmToast(
       `¿Cancelar el viaje ${trip.rotation ? `Virada ${trip.rotation} · ` : ""}${trip.origin} - ${trip.destination}?`,
@@ -317,9 +365,15 @@ export function TripsPage() {
       },
     );
 
+  const guideModal = guideCompletion.dialog && <TripGuideModal
+    key={guideCompletion.dialog.trip.id} trip={guideCompletion.dialog.trip}
+    onSaved={guideCompletion.saved} onComplete={guideCompletion.dialog.onComplete}
+    onClose={() => { guideCompletion.close(); refresh(); }} />;
   if (editor.isForm) return (
     <RecordFormScreen editor={editor} createTitle="Nuevo viaje" editTitle="Editar viaje">
           <form className="card card-body shadow-sm" onSubmit={submit}>
+            {createdTrip && <div className="alert alert-info" role="status">El viaje ya está creado. Reintentá solamente la guía o continuá sin adjuntarla; no se creará otro viaje.</div>}
+            <fieldset disabled={isSubmitting || Boolean(createdTrip) || Boolean(guideCompletion.pendingTripId) || Boolean(guideCompletion.checkingTripId)}>
             <div className="mb-3">
               <label
                 className="form-label small fw-semibold"
@@ -595,17 +649,23 @@ export function TripsPage() {
                 )}
               </>
             )}
+            </fieldset>
+            {canUpdate ? <TripGuideFileField attempt={guideAttempt} onSelect={selectGuide} disabled={isSubmitting || Boolean(guideCompletion.pendingTripId) || Boolean(guideCompletion.checkingTripId)} error={guideSelectionError} />
+              : <p className="small text-muted">Tu perfil permite crear viajes, pero no adjuntar guías.</p>}
+            {guideAttempt?.confirmed && <div className="alert alert-success py-2" role="status">La guía ya quedó adjunta. Reintentar no vuelve a subirla; quitar la selección no elimina el archivo guardado.</div>}
+            {guideError && <div className="alert alert-danger py-2" role="alert">{guideError}</div>}
+            {guideStage && <div className="small text-muted mb-3" role="status">{({ preparing: "Preparando guía…", uploading: "Subiendo guía…", confirming: "Verificando guía…" })[guideStage]}</div>}
             <div className="d-flex flex-wrap gap-2">
               <button
                 className="btn btn-primary"
                 type="submit"
-                disabled={isSubmitting || (!editing && (customers.loading || customers.error || activeCustomers.length === 0))}
+                disabled={isSubmitting || Boolean(guideSelectionError) || Boolean(guideCompletion.pendingTripId) || Boolean(guideCompletion.checkingTripId) || (!editing && !createdTrip && (customers.loading || customers.error || activeCustomers.length === 0))}
               >
                 {isSubmitting
                   ? editing
                     ? "Guardando..."
                     : "Creando viaje..."
-                  : editing
+                  : createdTrip ? guideAttempt ? "Reintentar guía" : "Continuar sin guía" : editing
                     ? "Guardar cambios"
                     : "Crear viaje"}
               </button>
@@ -615,10 +675,12 @@ export function TripsPage() {
                 onClick={editor.close}
                 disabled={isSubmitting}
               >
-                Cancelar
+                {createdTrip ? "Volver al listado" : "Cancelar"}
               </button>
             </div>
           </form>
+          {editing && <TripGuidesPanel trip={editing} refreshKey={guideCompletion.revision} />}
+          {guideModal}
     </RecordFormScreen>
   );
   return (
@@ -741,6 +803,7 @@ export function TripsPage() {
                   <th>Recursos</th>
                   <th>Carga</th>
                   <th>Estado</th>
+                  <th>Guías</th>
                   <th>Acciones</th>
                 </tr>
               </thead>
@@ -769,6 +832,7 @@ export function TripsPage() {
                         : "Camara de frio"}
                     </td>
                     <td>{statuses[trip.status]}</td>
+                    <td><span className={`badge ${trip.hasGuide ? "text-bg-success" : "text-bg-secondary"}`}>{trip.hasGuide ? `${trip.guideCount || 1} adjunta${trip.guideCount > 1 ? "s" : ""}` : "Sin guía"}</span></td>
                     <td className="text-nowrap">
                       <button
                         className="btn btn-sm btn-outline-secondary me-1 mb-1"
@@ -821,6 +885,7 @@ export function TripsPage() {
                         <button
                           className="btn btn-sm btn-success me-1 mb-1"
                           onClick={() => complete(trip)}
+                          disabled={guideCompletion.checkingTripId === trip.id || guideCompletion.pendingTripId === trip.id}
                         >
                           Completar
                         </button>
@@ -838,7 +903,7 @@ export function TripsPage() {
                 ))}
                 {!filteredTrips.length && (
                   <tr>
-                    <td colSpan="6" className="text-muted">
+                    <td colSpan="7" className="text-muted">
                       No hay viajes que coincidan con los filtros.
                     </td>
                   </tr>
@@ -847,6 +912,7 @@ export function TripsPage() {
             </table>
           </div>
       </div>
+      {guideModal}
     </>
   );
 }
