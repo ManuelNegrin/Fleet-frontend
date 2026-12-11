@@ -679,7 +679,7 @@ export function TripsPage() {
               </button>
             </div>
           </form>
-          {editing && <TripGuidesPanel trip={editing} refreshKey={guideCompletion.revision} />}
+          {editing && <TripGuidesPanel trip={editing} refreshKey={guideCompletion.revision} allowDelete disabled={isSubmitting || Boolean(guideCompletion.pendingTripId) || Boolean(guideCompletion.checkingTripId)} />}
           {guideModal}
     </RecordFormScreen>
   );

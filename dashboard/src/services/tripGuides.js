@@ -17,6 +17,7 @@ export function createGuideAttempt(file) {
 
 export const listTripGuides = (tripId, signal) => apiFetch(endpoint(tripId), { signal });
 export const getGuideDownload = (tripId, attachmentId, signal) => apiFetch(`${endpoint(tripId)}/${encodeURIComponent(attachmentId)}/descarga`, { signal });
+export const deleteTripGuide = (tripId, attachmentId, signal) => apiFetch(`${endpoint(tripId)}/${encodeURIComponent(attachmentId)}`, { method: "DELETE", signal });
 const confirm = (tripId, id, signal) => apiFetch(`${endpoint(tripId)}/${encodeURIComponent(id)}/confirmar`, { method: "POST", signal });
 const missingUpload = (error) => error.status === 409 && error.payload?.code === "UPLOAD_NOT_FOUND";
 export const isGuideAbort = (error) => error?.name === "AbortError";

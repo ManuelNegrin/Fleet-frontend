@@ -1,7 +1,7 @@
 import { toast } from "react-toastify";
 
-export const confirmToast = (message, onConfirm) => {
-  toast.info(
+export const confirmToast = (message, onConfirm, options = {}) => {
+  return toast.info(
     ({ closeToast }) => <div>
       <p className="mb-2">{message}</p>
       <div className="d-flex gap-2 justify-content-end">
@@ -16,6 +16,7 @@ export const confirmToast = (message, onConfirm) => {
       closeButton: false,
       draggable: false,
       pauseOnHover: true,
+      ...options,
     }
   );
 };

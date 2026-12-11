@@ -13,7 +13,7 @@ const trip = {
 async function fixture(page, initial = {}) {
   const state = { trips: [{ ...trip }], attachments: [], requests: [], createCount: 0, tripUpdates: 0, completionAttempts: 0,
     initKeys: [], uploaded: new Set(), puts: 0, confirms: 0, signFailures: 0, confirmFailures: 0, completionFailures: 0, updateFailures: 0,
-    permissions: userPermissions, guideReadFailures: 0, unhandled: [], ...initial };
+    permissions: userPermissions, guideReadFailures: 0, deleteFailures: 0, deleteCount: 0, unhandled: [], ...initial };
   const user = { id: "test-user", fullName: "Usuario de prueba", organizationId: "test-organization", organization: { name: "Empresa de prueba" }, permissions: state.permissions, roles: ["Administrator"], isPlatformAdmin: false };
   await page.addInitScript((value) => localStorage.setItem("fermil.session", JSON.stringify({ token: "fake-test-token", user: value })), user);
   const guideList = (id) => state.attachments.filter((row) => row.tripId === id && row.uploadStatus === "ready");
@@ -55,6 +55,14 @@ async function fixture(page, initial = {}) {
       }
       const id = action.split("/")[0];
       const row = state.attachments.find((item) => item.id === id && item.tripId === tripId);
+      if (method === "DELETE" && action === id) {
+        state.deleteCount++;
+        if (state.deleteFailures-- > 0) return respond(route, { error: "No se pudo eliminar la guía del almacenamiento. Reintentá." }, 503);
+        if (!row) return respond(route, { error: "Guía no encontrada" }, 404);
+        state.attachments = state.attachments.filter((item) => item !== row);
+        state.uploaded.delete(id);
+        return respond(route, { attachmentId: id, tripId, deleted: true });
+      }
       if (action.endsWith("/confirmar")) {
         state.confirms++;
         if (state.confirmFailures-- > 0) return respond(route, { error: "No se pudo verificar la guía. Reintentá.", code: "STORAGE_UNAVAILABLE" }, 503);
@@ -246,10 +254,70 @@ test("read-only trip users can download but cannot add files", async ({ page }) 
   const state = await fixture(page, { permissions: ["trips.read"], attachments: [{ id: "guide-old", tripId: trip.id, originalName: "guia.pdf", uploadStatus: "ready", sizeBytes: pdf.length, createdAt: "2026-12-10T12:00:00Z" }] });
   await page.goto("/viajes/trip-one");
   await expect(page.getByRole("button", { name: "Adjuntar guía", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Eliminar guía / })).toHaveCount(0);
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Descargar", exact: true }).click();
   expect((await download).suggestedFilename()).toBe("guia.pdf");
   expect(state.puts).toBe(0); expect(state.tripUpdates).toBe(0);
+});
+
+test("editing permits deleting a guide only after a centered confirmation and preserves unsaved trip fields", async ({ page }, testInfo) => {
+  const guide = { id: "guide-old", tripId: trip.id, originalName: "guia.pdf", uploadStatus: "ready", sizeBytes: pdf.length, createdAt: "2026-12-10T12:00:00Z" };
+  const state = await fixture(page, { attachments: [guide, { ...guide, id: "guide-keep", originalName: "segunda-guia.pdf" }] });
+  await page.goto("/viajes/trip-one/editar");
+  await page.getByLabel("Origen *", { exact: true }).fill("Cambio sin guardar");
+  const trash = page.getByRole("button", { name: "Eliminar guía guia.pdf", exact: true });
+  await trash.click();
+  await trash.click();
+  const question = page.locator(".Toastify__toast").filter({ hasText: "¿Eliminar la guía" });
+  await expect(question).toHaveCount(1);
+  await expect(question).toBeVisible();
+  const box = await page.locator(".Toastify__toast-container").boundingBox();
+  expect(Math.abs(box.x + box.width / 2 - page.viewportSize().width / 2)).toBeLessThan(2);
+  expect(Math.abs(box.y + box.height / 2 - page.viewportSize().height / 2)).toBeLessThan(2);
+  await question.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished.catch(() => {}))));
+  await page.screenshot({ path: testInfo.outputPath("eliminar-guia-confirmacion.png") });
+  await question.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(question).toHaveCount(0);
+  expect(state.deleteCount).toBe(0);
+  await expect(trash).toBeVisible();
+  await trash.click();
+  await question.getByRole("button", { name: "Aceptar", exact: true }).click();
+  await expect(trash).toHaveCount(0);
+  await expect(page.getByText("Guía eliminada correctamente.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Eliminar guía segunda-guia.pdf", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Origen *", { exact: true })).toHaveValue("Cambio sin guardar");
+  expect(state.deleteCount).toBe(1); expect(state.tripUpdates).toBe(0);
+  expect(state.attachments.map((row) => row.id)).toEqual(["guide-keep"]);
+  expect(state.unhandled).toEqual([]);
+});
+
+test("a failed deletion keeps the guide visible and permits retry; deleting the last guide restores the completion warning", async ({ page }) => {
+  const state = await fixture(page, { deleteFailures: 1, attachments: [{ id: "guide-old", tripId: trip.id, originalName: "guia.pdf", uploadStatus: "ready", sizeBytes: pdf.length, createdAt: "2026-12-10T12:00:00Z" }] });
+  await page.goto("/viajes/trip-one/editar");
+  const trash = page.getByRole("button", { name: "Eliminar guía guia.pdf", exact: true });
+  await trash.click();
+  await page.locator(".Toastify__toast").getByRole("button", { name: "Aceptar", exact: true }).click();
+  await expect(page.getByText("No se pudo eliminar la guía del almacenamiento. Reintentá.", { exact: true })).toBeVisible();
+  await expect(trash).toBeEnabled();
+  expect(state.attachments).toHaveLength(1);
+  await dismissNotifications(page);
+  await trash.click();
+  await page.locator(".Toastify__toast").getByRole("button", { name: "Aceptar", exact: true }).click();
+  await expect(page.getByText("Este viaje todavía no tiene guías adjuntas.", { exact: true })).toBeVisible();
+  expect(state.deleteCount).toBe(2); expect(state.attachments).toHaveLength(0);
+  await page.goto("/viajes");
+  await page.getByRole("button", { name: "Completar", exact: true }).click();
+  await expect(completionQuestion(page)).toBeVisible();
+  expect(state.tripUpdates).toBe(0);
+});
+
+test("guide deletion is available in editing, not in the read-only trip detail", async ({ page }) => {
+  const state = await fixture(page, { attachments: [{ id: "guide-old", tripId: trip.id, originalName: "guia.pdf", uploadStatus: "ready", sizeBytes: pdf.length, createdAt: "2026-12-10T12:00:00Z" }] });
+  await page.goto("/viajes/trip-one");
+  await expect(page.getByRole("button", { name: "Descargar", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Eliminar guía / })).toHaveCount(0);
+  expect(state.deleteCount).toBe(0);
 });
 
 test("file validation and clearing the selection happen before creating any trip", async ({ page }) => {

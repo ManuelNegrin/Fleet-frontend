@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import { createGuideAttempt, uploadTripGuide } from "../../src/services/tripGuides.js";
+import { createGuideAttempt, deleteTripGuide, uploadTripGuide } from "../../src/services/tripGuides.js";
 
 const originalFetch = globalThis.fetch;
 const originalStorage = globalThis.localStorage;
@@ -12,6 +12,19 @@ const prepared = (created = true) => ({ created, attachment, upload: { signedUrl
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 let calls;
 beforeEach(() => { calls = []; });
+
+test("deletes through the authenticated API with encoded identifiers and propagates Storage errors", async () => {
+  globalThis.fetch = async (url, options) => {
+    calls.push([url, options]);
+    return reply({ attachmentId: "guide-one", deleted: true });
+  };
+  assert.equal((await deleteTripGuide("trip/one", "guide/one")).deleted, true);
+  assert.equal(calls[0][0], "/api/viajes/trip%2Fone/adjuntos/guide%2Fone");
+  assert.equal(calls[0][1].method, "DELETE");
+  assert.equal(calls[0][1].headers.Authorization, "Bearer backend-jwt");
+  globalThis.fetch = async () => reply({ error: "Storage no disponible" }, 503);
+  await assert.rejects(deleteTripGuide("trip-one", "guide-one"), { status: 503, message: "Storage no disponible" });
+});
 
 test("validates files before generating an attempt and keeps different selections independent", () => {
   const a = createGuideAttempt(file());
