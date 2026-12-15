@@ -15,6 +15,7 @@ import { TripDetailPage, VehicleDetailPage, VehiclesPage } from "./components/pa
 import { DriverDetailPage, DriversPage, FuelTicketDetailPage, FuelTicketsPage } from "./components/pages/ManagementPages";
 import { CustomerDetailPage, CustomersPage } from "./components/pages/CustomerPages";
 import ConsumptionPage from "./components/pages/ConsumptionPage";
+import DriverEntriesPage from "./components/pages/DriverEntriesPage";
 
 function PlatformRedirect() {
   const { logout } = useAuth();
@@ -36,6 +37,7 @@ const modules = [
   ["clientes", "customers.read", CustomersPage, CustomerDetailPage],
   ["vehiculos", "vehicles.read", VehiclesPage, VehicleDetailPage],
   ["choferes", "drivers.read", DriversPage, DriverDetailPage],
+  ["viaticos", "driver_entries.manage", DriverEntriesPage],
   ["combustible", "fuel_tickets.read", FuelTicketsPage, FuelTicketDetailPage],
   ["taller", "work_orders.read", WorkOrdersPage, WorkOrderDetailPage],
   ["admin", "users.manage", UserAdministrationPage],
@@ -57,6 +59,7 @@ export default function App() {
               {/* The module renders the selected screen and keeps its list state. */}
               <Route path="nuevo" element={null} />
               <Route path=":recordId/editar" element={null} />
+              {path === "viaticos" && <Route path="tarifas" element={null} />}
             </Route>
             {Detail && <Route path={`${path}/:id`} element={<Detail />} />}
           </Route>

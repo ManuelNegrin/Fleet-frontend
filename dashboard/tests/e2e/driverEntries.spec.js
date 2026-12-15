@@ -1,0 +1,88 @@
+import { test, expect } from "@playwright/test";
+
+test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por separado", async ({ page }) => {
+  const user = {
+    id: "admin",
+    fullName: "Administración",
+    organizationId: "org",
+    organization: { name: "Empresa de prueba" },
+    permissions: ["driver_entries.manage", "drivers.read"],
+  };
+  const driver = { id: "driver", fullName: "Chofer de prueba" };
+  const trip = {
+    id: "trip", routeKey: "ruta-1", origin: "Montevideo", destination: "Florida",
+    departureAt: "2026-12-14", rotation: "V-1", allowanceRate: "1700.50",
+  };
+  const entries = [];
+  const rates = { hourlyRate: "302.50", allowances: [] };
+  await page.addInitScript((value) => localStorage.setItem("fermil.session", JSON.stringify(value)), { token: "fake", user });
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/auth/me") return route.fulfill({ json: user });
+    if (path === "/api/choferes") return route.fulfill({ json: [driver] });
+    if (path.endsWith("/viajes")) return route.fulfill({ json: [trip] });
+    if (path.endsWith("/tarifas")) {
+      if (request.method() === "GET") return route.fulfill({ json: rates });
+      const { kind, origin, destination, amount } = request.postDataJSON();
+      if (kind === "hourly") rates.hourlyRate = amount;
+      else rates.allowances.push({ origin, destination, amount });
+      return route.fulfill({ json: { origin, destination, amount } });
+    }
+    if (path === "/api/viaticos" && request.method() === "POST") {
+      const input = request.postDataJSON();
+      expect(input).toMatchObject({ driverId: driver.id, tripId: trip.id, kind: "trip_adjustment", adjustmentAmount: "-30.25", status: "pending" });
+      expect(input).not.toHaveProperty("amount");
+      expect(input).not.toHaveProperty("hours");
+      const saved = { ...input, id: "entry", driver, trip, amount: "1670.25" };
+      entries.push(saved);
+      return route.fulfill({ status: 201, json: saved });
+    }
+    return route.fulfill({ json: entries });
+  });
+
+  await page.goto("/viaticos");
+  await page.getByRole("button", { name: "Nueva Entrada" }).click();
+  await page.getByRole("combobox", { name: "Chofer", exact: true }).selectOption(driver.id);
+  const kind = page.getByRole("combobox", { name: "Tipo de ingreso" });
+  const hours = page.getByRole("spinbutton", { name: "Cantidad de horas" });
+  const total = page.getByRole("textbox", { name: /^Importe total/ });
+  await page.getByRole("combobox", { name: "Origen y destino" }).selectOption(trip.routeKey);
+  await expect(page.getByRole("combobox", { name: "Viaje relacionado" })).toHaveValue(trip.id);
+  await expect(hours).toHaveCount(0);
+  await expect(total).toHaveValue("$ 1.700,50");
+  await kind.selectOption("hours");
+  await hours.fill("2.25");
+  await expect(total).toHaveValue("$ 680,63");
+  await kind.selectOption("allowance_hours");
+  await expect(total).toHaveValue("$ 2.381,13");
+  await kind.selectOption("trip_adjustment");
+  await expect(hours).toHaveCount(0);
+  const adjustment = page.getByRole("spinbutton", { name: "Ajuste de viaje ($)" });
+  await adjustment.fill("30.25");
+  await expect(total).toHaveValue("$ 1.730,75");
+  await adjustment.fill("-30.25");
+  await expect(total).toHaveValue("$ 1.670,25");
+  await page.getByRole("textbox", { name: /Observaciones/ }).fill("Corrección de prueba");
+  await page.getByRole("button", { name: "Guardar registro" }).click();
+  await expect(page.getByRole("heading", { name: "Viáticos" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "$ 1.670,25" })).toBeVisible();
+  const summary = page.getByRole("region", { name: "Resumen" });
+  await expect(summary.getByText("$ 1.670,25")).toBeVisible();
+  await page.getByRole("combobox", { name: "Estado" }).selectOption("approved");
+  await expect(page.getByText("No hay entradas que coincidan con los filtros.")).toBeVisible();
+  await expect(summary.getByText("$ 0,00", { exact: true })).toHaveCount(2);
+  await page.getByRole("button", { name: "Limpiar filtros" }).click();
+  await expect(page.getByRole("cell", { name: "$ 1.670,25" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Tarifas", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Tarifas de viáticos" })).toBeVisible();
+  await page.getByRole("spinbutton", { name: "Valor de la hora extra ($)" }).fill("350");
+  await page.getByRole("button", { name: "Guardar valor por hora" }).click();
+  await page.getByRole("textbox", { name: "Origen" }).fill("Montevideo");
+  await page.getByRole("textbox", { name: "Destino" }).fill("Florida");
+  await page.getByRole("spinbutton", { name: "Importe del viático ($)" }).fill("1850");
+  await page.getByRole("button", { name: "Guardar viático" }).click();
+  await expect(page.getByRole("cell", { name: "$ 1.850,00" })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Valor de la hora extra ($)" })).toHaveValue("350");
+});
