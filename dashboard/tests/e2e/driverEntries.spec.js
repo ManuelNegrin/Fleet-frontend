@@ -9,19 +9,27 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
     permissions: ["driver_entries.manage", "drivers.read"],
   };
   const driver = { id: "driver", fullName: "Chofer de prueba" };
+  const otherDriver = { id: "other-driver", fullName: "Otro chofer" };
   const trip = {
     id: "trip", routeKey: "ruta-1", origin: "Montevideo", destination: "Florida",
-    departureAt: "2026-12-14", rotation: "V-1", allowanceRate: "1700.50",
+    driverId: driver.id, departureAt: "2026-12-14", rotation: "V-1", allowanceRate: "1700.50",
   };
+  const trips = [
+    trip,
+    { ...trip, id: "other-date", departureAt: "2026-12-13", rotation: "OTRA FECHA" },
+    { ...trip, id: "other-driver-trip", driverId: otherDriver.id, rotation: "OTRO CHOFER" },
+  ];
   const entries = [];
   const rates = { hourlyRate: "302.50", allowances: [] };
   await page.addInitScript((value) => localStorage.setItem("fermil.session", JSON.stringify(value)), { token: "fake", user });
   await page.route("**/api/**", async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const { pathname: path, searchParams } = new URL(request.url());
     if (path === "/api/auth/me") return route.fulfill({ json: user });
-    if (path === "/api/choferes") return route.fulfill({ json: [driver] });
-    if (path.endsWith("/viajes")) return route.fulfill({ json: [trip] });
+    if (path === "/api/choferes") return route.fulfill({ json: [driver, otherDriver] });
+    if (path.endsWith("/viajes")) return route.fulfill({ json: trips.filter((row) =>
+      row.driverId === searchParams.get("driverId") && row.departureAt === searchParams.get("date")
+    ) });
     if (path.endsWith("/tarifas")) {
       if (request.method() === "GET") return route.fulfill({ json: rates });
       const { kind, origin, destination, amount } = request.postDataJSON();
@@ -43,12 +51,35 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
 
   await page.goto("/viaticos");
   await page.getByRole("button", { name: "Nueva Entrada" }).click();
-  await page.getByRole("combobox", { name: "Chofer", exact: true }).selectOption(driver.id);
+  const driverField = page.getByRole("combobox", { name: "Chofer", exact: true });
+  const dateField = page.getByLabel("Fecha", { exact: true });
+  const tripField = page.getByRole("combobox", { name: /^Viaje relacionado/ });
+  const routeField = page.getByRole("combobox", { name: "Origen y destino" });
+  await expect(driverField).toHaveValue("");
+  await expect(dateField).toHaveValue("");
+  await expect(tripField).toBeDisabled();
+  await driverField.selectOption(driver.id);
+  await expect(tripField).toBeDisabled();
+  await dateField.fill(trip.departureAt);
+  await expect(tripField.getByRole("option")).toHaveCount(2);
+  await expect(tripField.getByRole("option", { name: /Virada V-1/ })).toHaveCount(1);
+  await routeField.selectOption(trip.routeKey);
+  await expect(tripField).toHaveValue(trip.id);
+  await dateField.fill("2026-12-13");
+  await expect(tripField).toHaveValue("");
+  await expect(routeField).toHaveValue("");
+  await expect(tripField.getByRole("option", { name: /OTRA FECHA/ })).toHaveCount(1);
+  await dateField.fill(trip.departureAt);
+  await routeField.selectOption(trip.routeKey);
+  await driverField.selectOption(otherDriver.id);
+  await expect(tripField).toHaveValue("");
+  await expect(tripField.getByRole("option", { name: /OTRO CHOFER/ })).toHaveCount(1);
+  await driverField.selectOption(driver.id);
   const kind = page.getByRole("combobox", { name: "Tipo de ingreso" });
   const hours = page.getByRole("spinbutton", { name: "Cantidad de horas" });
   const total = page.getByRole("textbox", { name: /^Importe total/ });
-  await page.getByRole("combobox", { name: "Origen y destino" }).selectOption(trip.routeKey);
-  await expect(page.getByRole("combobox", { name: "Viaje relacionado" })).toHaveValue(trip.id);
+  await routeField.selectOption(trip.routeKey);
+  await expect(tripField).toHaveValue(trip.id);
   await expect(hours).toHaveCount(0);
   await expect(total).toHaveValue("$ 1.700,50");
   await kind.selectOption("hours");
@@ -72,7 +103,7 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
   await page.getByRole("combobox", { name: "Estado" }).selectOption("approved");
   await expect(page.getByText("No hay entradas que coincidan con los filtros.")).toBeVisible();
   await expect(summary.getByText("$ 0,00", { exact: true })).toHaveCount(2);
-  await page.getByRole("button", { name: "Limpiar filtros" }).click();
+  await page.getByRole("combobox", { name: "Estado" }).selectOption("");
   await expect(page.getByRole("cell", { name: "$ 1.670,25" })).toBeVisible();
 
   await page.getByRole("link", { name: "Tarifas", exact: true }).click();

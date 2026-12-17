@@ -69,7 +69,9 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   const [requestId] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const trips = useData(form.driverId ? `${endpoint}/viajes?driverId=${encodeURIComponent(form.driverId)}` : null);
+  const canLookUpTrips = Boolean(form.driverId && form.occurredAt);
+  const tripQuery = new URLSearchParams({ driverId: form.driverId, date: form.occurredAt });
+  const trips = useData(canLookUpTrips ? `${endpoint}/viajes?${tripQuery}` : null);
   const hasAllowance = form.kind !== "hours";
   const hasHours = form.kind === "hours" || form.kind === "allowance_hours";
   const adjustment = form.kind === "trip_adjustment";
@@ -92,6 +94,10 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   const total = (hasAllowance ? Number(allowanceRate) : 0) + hoursAmount + adjustmentValue;
 
   const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
+  const changeTripFilter = (name, value) => {
+    setSelectedRoute(null);
+    setForm((current) => ({ ...current, [name]: value, tripId: "" }));
+  };
   const chooseRoute = (value) => {
     setSelectedRoute(value);
     const matches = allTrips.filter((trip) => trip.routeKey === value);
@@ -128,10 +134,7 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
     <DataError error={trips.error} retry={trips.refresh} />
     <fieldset disabled={saving} className="row g-3">
       <Field label="Chofer">
-        <select className="form-select" value={form.driverId} required onChange={(event) => {
-          setSelectedRoute(null);
-          setForm({ ...form, driverId: event.target.value, tripId: "" });
-        }}>
+        <select className="form-select" value={form.driverId} required onChange={(event) => changeTripFilter("driverId", event.target.value)}>
           <option value="">Seleccionar chofer</option>
           {drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.fullName}</option>)}
           {editing?.driver && !drivers.some((driver) => driver.id === editing.driverId) &&
@@ -139,7 +142,7 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         </select>
       </Field>
       <Field label="Fecha">
-        <input className="form-control" type="date" value={form.occurredAt} required onChange={(event) => set("occurredAt", event.target.value)} />
+        <input className="form-control" type="date" value={form.occurredAt} required onChange={(event) => changeTripFilter("occurredAt", event.target.value)} />
       </Field>
       <Field label="Tipo de ingreso">
         <select className="form-select" value={form.kind} onChange={(event) => set("kind", event.target.value)}>
@@ -152,19 +155,22 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         </select>
       </Field>
       <Field label="Origen y destino">
-        <select className="form-select" value={route} disabled={!form.driverId || trips.loading} onChange={(event) => chooseRoute(event.target.value)}>
-          <option value="">Todas las rutas del chofer</option>
+        <select className="form-select" value={route} disabled={!canLookUpTrips || trips.loading} onChange={(event) => chooseRoute(event.target.value)}>
+          <option value="">Todas las rutas</option>
           {[...routes].sort((a, b) => a[1].localeCompare(b[1], "es")).map(([key, label]) =>
             <option key={key} value={key}>{label}</option>)}
         </select>
       </Field>
       <Field label={form.kind === "hours" ? "Viaje relacionado (opcional)" : "Viaje relacionado"}>
         <select className="form-select" value={form.tripId} required={form.kind !== "hours"}
-          disabled={!form.driverId || trips.loading} onChange={(event) => set("tripId", event.target.value)}>
+          disabled={!canLookUpTrips || trips.loading} onChange={(event) => set("tripId", event.target.value)}>
           <option value="">{trips.loading ? "Cargando viajes…" : "Seleccionar viaje"}</option>
+          {trips.data && form.tripId && !selectedTrip &&
+            <option value={form.tripId} disabled>Viaje anterior fuera de la fecha seleccionada</option>}
           {matchingTrips.map((trip) => <option key={trip.id} value={trip.id}>{tripLabel(trip)}</option>)}
         </select>
-        {trips.data && !allTrips.length && <span className="form-text">El chofer no tiene viajes registrados.</span>}
+        {!canLookUpTrips && <span className="form-text">Seleccioná un chofer y una fecha de carga.</span>}
+        {trips.data && !allTrips.length && <span className="form-text">No hay viajes de este chofer con esa fecha de carga.</span>}
       </Field>
       {hasHours && <Field label="Cantidad de horas">
         <input className="form-control" type="number" min="0.01" max="999.99" step="0.01" required
@@ -196,7 +202,7 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
           value={form.notes} onChange={(event) => set("notes", event.target.value)} />
       </Field>
       <div className="col-12 d-flex gap-2">
-        <button className="btn btn-primary" disabled={ratesLoading || !calculationReady || (hasAllowance && !selectedTrip)}>
+        <button className="btn btn-primary" disabled={ratesLoading || !calculationReady || ((hasAllowance || form.tripId) && !selectedTrip)}>
           {saving ? "Guardando…" : "Guardar registro"}
         </button>
         <button type="button" className="btn btn-outline-secondary" onClick={editor.close}>Volver al listado</button>
@@ -345,7 +351,7 @@ function EntrySummary({ entries }) {
 }
 
 export default function DriverEntriesPage() {
-  const editor = useRecordEditor(path, endpoint, { canCreate: true, canUpdate: true, emptyForm: { ...emptyForm, occurredAt: today() }, toForm });
+  const editor = useRecordEditor(path, endpoint, { canCreate: true, canUpdate: true, emptyForm, toForm });
   const ratesScreen = useMatch(`${path}/tarifas`);
   const [filters, setFilters] = useState(defaultFilters);
   const { month } = filters;
