@@ -28,6 +28,11 @@ export const apiFetch = async (endpoint, options = {}) => {
   });
   const contentType = response.headers.get("content-type") || "";
   const payload = contentType.includes("application/json") ? await response.json() : null;
+  if (payload?.code === "DEMO_EXPIRED" && session?.token) {
+    window.dispatchEvent(new CustomEvent("demo-expired", {
+      detail: { message: payload.error, token: session.token },
+    }));
+  }
   if (!response.ok) throw new ApiError(response.status, payload?.error || "No se pudo completar la solicitud.", payload);
   return payload;
 };

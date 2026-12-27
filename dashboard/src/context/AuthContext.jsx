@@ -8,9 +8,11 @@ export function AuthProvider({ children }) {
   const [initialSession] = useState(readSession);
   const [session, setSession] = useState(initialSession);
   const [loading, setLoading] = useState(true);
+  const [accessMessage, setAccessMessage] = useState("");
 
   const logout = useCallback(() => { clearSession(); setSession(null); }, []);
   const login = useCallback(async (email, password) => {
+    setAccessMessage("");
     const result = await loginRequest(email, password);
     const provisionalSession = { token: result.token, user: result.user };
 
@@ -27,6 +29,16 @@ export function AuthProvider({ children }) {
       throw error;
     }
   }, []);
+
+  useEffect(() => {
+    function onDemoExpired(event) {
+      if (readSession()?.token !== event.detail.token) return;
+      setAccessMessage(event.detail.message);
+      logout();
+    }
+    window.addEventListener("demo-expired", onDemoExpired);
+    return () => window.removeEventListener("demo-expired", onDemoExpired);
+  }, [logout]);
 
   useEffect(() => {
     const restore = async () => {
@@ -46,10 +58,11 @@ export function AuthProvider({ children }) {
     user: session?.user || null,
     token: session?.token || null,
     loading,
+    accessMessage,
     login,
     logout,
     hasPermission: (permission) => Boolean(session?.user?.isPlatformAdmin || session?.user?.permissions?.includes(permission)),
-  }), [session, loading, login, logout]);
+  }), [session, loading, login, logout, accessMessage]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
