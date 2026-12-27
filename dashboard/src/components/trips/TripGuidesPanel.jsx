@@ -6,7 +6,7 @@ import { confirmToast } from "../ConfirmationToast";
 import TripGuideModal from "./TripGuideModal";
 
 export default function TripGuidesPanel({ trip, refreshKey = 0, allowDelete = false, disabled = false }) {
-  const { hasPermission } = useAuth();
+  const { canWrite } = useAuth();
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -47,7 +47,7 @@ export default function TripGuidesPanel({ trip, refreshKey = 0, allowDelete = fa
     finally { deleteController.current = null; if (!operation.signal.aborted) setRemoving(null); }
   };
   const confirmRemove = (attachment) => {
-    if (disabled || deleteController.current || !hasPermission("trips.update")) return;
+    if (disabled || deleteController.current || !canWrite("trips.update")) return;
     confirmToast(`¿Eliminar la guía «${attachment.originalName}» de este viaje? El archivo se eliminará y no se podrá recuperar.`,
       () => remove(attachment), { toastId: deleteToastId });
   };
@@ -61,7 +61,7 @@ export default function TripGuidesPanel({ trip, refreshKey = 0, allowDelete = fa
   return <section className="card shadow-sm mt-4" aria-label="Guías de carga del viaje">
     <div className="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
       <strong>Guías de carga</strong>
-      {hasPermission("trips.update") && <button type="button" className="btn btn-sm btn-outline-primary" disabled={disabled || Boolean(removing)} onClick={() => setShow(true)}>Adjuntar guía</button>}
+      {canWrite("trips.update") && <button type="button" className="btn btn-sm btn-outline-primary" disabled={disabled || Boolean(removing)} onClick={() => setShow(true)}>Adjuntar guía</button>}
     </div>
     <div className="card-body">
       <p className="small text-muted">Respaldos de la operación aportados por la empresa. No se emite ni valida documentación oficial.</p>
@@ -72,7 +72,7 @@ export default function TripGuidesPanel({ trip, refreshKey = 0, allowDelete = fa
               <div className="text-break"><div>{attachment.originalName}</div><small className="text-muted">{new Date(attachment.createdAt).toLocaleDateString("es-UY")} · {(attachment.sizeBytes / 1024).toLocaleString("es-UY", { maximumFractionDigits: 1 })} KB</small></div>
               <div className="d-flex align-items-center gap-2">
                 <button type="button" className="btn btn-sm btn-outline-primary" disabled={disabled || Boolean(downloading) || Boolean(removing)} onClick={() => download(attachment)}>{downloading === attachment.id ? "Preparando…" : "Descargar"}</button>
-                {allowDelete && hasPermission("trips.update") && <button type="button"
+                {allowDelete && canWrite("trips.update") && <button type="button"
                   className="btn btn-sm btn-outline-danger d-inline-flex align-items-center justify-content-center"
                   disabled={disabled || Boolean(removing) || Boolean(downloading)} aria-busy={removing === attachment.id}
                   aria-label={`Eliminar guía ${attachment.originalName}`} title={`Eliminar guía ${attachment.originalName}`}
@@ -84,6 +84,6 @@ export default function TripGuidesPanel({ trip, refreshKey = 0, allowDelete = fa
               </div>
             </li>)}</ul>}
     </div>
-    {show && <TripGuideModal trip={trip} onClose={() => { setShow(false); refresh(); }} />}
+    {show && canWrite("trips.update") && <TripGuideModal trip={trip} onClose={() => { setShow(false); refresh(); }} />}
   </section>;
 }

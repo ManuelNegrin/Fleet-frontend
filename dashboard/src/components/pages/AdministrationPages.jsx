@@ -69,12 +69,12 @@ const fail = (value) => toast.error(value.message || "No se pudo completar la so
 const userStatus = (value) => value === "active" ? "Activo" : "Inactivo";
 
 export function UserAdministrationPage() {
-  const { user, hasPermission } = useAuth();
+  const { user, hasPermission, canWrite } = useAuth();
   const [organization, setOrganization] = useState(null);
   const [users, setUsers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [audit, setAudit] = useState([]);
-  const canManage = hasPermission("users.manage");
+  const canManage = canWrite("users.manage");
   const editor = useRecordEditor("/admin", "/api/admin/users", {
     canCreate: canManage, canUpdate: canManage, emptyForm: emptyUserForm, toForm: userToForm,
   });
@@ -178,7 +178,7 @@ export function UserAdministrationPage() {
         <section className="card shadow-sm" aria-labelledby="organization-users-title">
           <div className="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
             <h2 id="organization-users-title" className="h6 mb-0">Usuarios</h2>
-            <button type="button" className="btn btn-primary" onClick={() => editor.open()}>Nuevo usuario</button>
+            <button type="button" aria-disabled={!canManage} className={canManage ? "btn btn-primary" : "btn btn-outline-secondary opacity-75"} onClick={() => editor.open()}>Nuevo usuario</button>
           </div>
           <div className="table-responsive">
             <table className="table mb-0">
@@ -186,7 +186,7 @@ export function UserAdministrationPage() {
             <tbody>{users.map((item) => <tr key={item.id}>
               <td>{item.fullName}</td><td>{item.email}</td><td>{userStatus(item.status)}</td>
               <td>{item.roles.map((role) => roleLabels[role.name] || role.name).join(", ") || "-"}</td>
-              <td className="text-nowrap"><button className="btn btn-sm btn-outline-primary me-1" onClick={() => editor.open(item.id)}>Editar</button>{item.id !== user.id && item.status === "active" && <button className="btn btn-sm btn-outline-danger" onClick={() => deactivate(item)}>Desactivar</button>}</td>
+              <td className="text-nowrap">{canManage && <button className="btn btn-sm btn-outline-primary me-1" onClick={() => editor.open(item.id)}>Editar</button>}{canManage && item.id !== user.id && item.status === "active" && <button className="btn btn-sm btn-outline-danger" onClick={() => deactivate(item)}>Desactivar</button>}</td>
             </tr>)}</tbody>
             </table>
           </div>

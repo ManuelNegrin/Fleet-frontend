@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useMatch } from "react-router-dom";
 import { toast } from "react-toastify";
 import { apiFetch } from "../../services/api";
+import { useAuth } from "../../context/useAuth";
 import { RecordFilters, RecordFormScreen, RecordListHeader } from "./RecordScreens";
 import useRecordEditor from "./useRecordEditor";
 
@@ -248,7 +249,7 @@ function RateForm({ label, initial, onSave, hourly = false, editing = false }) {
   </form>;
 }
 
-function RatesScreen({ rates }) {
+function RatesScreen({ rates, editable }) {
   const [editing, setEditing] = useState(null);
   const data = rates.previous;
   return <>
@@ -259,7 +260,7 @@ function RatesScreen({ rates }) {
     <DataError error={rates.error} retry={rates.refresh} />
     {rates.loading && <p role="status">Cargando tarifas…</p>}
     {data && <>
-      <div className="row g-3 mb-4">
+      {editable ? <div className="row g-3 mb-4">
         <div className="col-lg-4"><RateForm hourly label="Hora extra" initial={{ amount: data.hourlyRate ?? "" }} onSave={rates.refresh} /></div>
         <div className="col-lg-8">
           <RateForm key={editing ? routeLabel(editing) : "new"} label={editing ? "Editar viático por ruta" : "Nuevo viático por ruta"}
@@ -269,14 +270,14 @@ function RatesScreen({ rates }) {
             }} />
           {editing && <button type="button" className="btn btn-link px-0" onClick={() => setEditing(null)}>Volver a nueva tarifa</button>}
         </div>
-      </div>
+      </div> : <p>Hora extra: {data.hourlyRate == null ? "—" : formatAmount(data.hourlyRate)}</p>}
       <div className="card shadow-sm table-responsive">
         <table className="table align-middle mb-0">
           <thead><tr><th>Origen</th><th>Destino</th><th>Viático</th><th>Acciones</th></tr></thead>
           <tbody>
             {data.allowances.map((rate) => <tr key={JSON.stringify([rate.origin, rate.destination])}>
               <td>{rate.origin}</td><td>{rate.destination}</td><td>{formatAmount(rate.amount)}</td>
-              <td><button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setEditing(rate)}>Editar</button></td>
+              <td>{editable && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setEditing(rate)}>Editar</button>}</td>
             </tr>)}
             {!data.allowances.length && <tr><td colSpan={4} className="text-muted">Todavía no hay viáticos configurados.</td></tr>}
           </tbody>
@@ -351,15 +352,17 @@ function EntrySummary({ entries }) {
 }
 
 export default function DriverEntriesPage() {
-  const editor = useRecordEditor(path, endpoint, { canCreate: true, canUpdate: true, emptyForm, toForm });
+  const { canWrite } = useAuth();
+  const editable = canWrite("driver_entries.manage");
+  const editor = useRecordEditor(path, endpoint, { canCreate: editable, canUpdate: editable, emptyForm, toForm });
   const ratesScreen = useMatch(`${path}/tarifas`);
   const [filters, setFilters] = useState(defaultFilters);
   const { month } = filters;
   const entries = useData(!editor.isForm && !ratesScreen && month ? `${endpoint}?month=${month}` : null);
-  const rates = useData(editor.isForm || ratesScreen ? `${endpoint}/tarifas` : null);
-  const drivers = useData(editor.isForm ? "/api/choferes" : null);
+  const rates = useData((editor.isForm && editor.allowed) || ratesScreen ? `${endpoint}/tarifas` : null);
+  const drivers = useData(editor.isForm && editor.allowed ? "/api/choferes" : null);
 
-  if (ratesScreen) return <RatesScreen rates={rates} />;
+  if (ratesScreen) return <RatesScreen rates={rates} editable={editable} />;
   if (editor.isForm) return <RecordFormScreen editor={editor} createTitle="Nueva Entrada" editTitle="Editar entrada">
     <DataError error={drivers.error} retry={drivers.refresh} />
     <DataError error={rates.error} retry={rates.refresh} />
@@ -384,7 +387,7 @@ export default function DriverEntriesPage() {
     && (!filters.status || entry.status === filters.status)
   );
   return <>
-    <RecordListHeader title="Viáticos" createLabel="Nueva Entrada" onCreate={() => editor.open()} onRefresh={entries.refresh}>
+    <RecordListHeader title="Viáticos" createLabel="Nueva Entrada" canCreate={editable} onCreate={() => editor.open()} onRefresh={entries.refresh}>
       <Link className="btn btn-outline-primary" to={`${path}/tarifas`}>Tarifas</Link>
     </RecordListHeader>
     <EntryFilters filters={filters} drivers={driverOptions} setFilters={(next) => {
@@ -403,7 +406,7 @@ export default function DriverEntriesPage() {
             <td>{formatDate(entry.occurredAt)}</td><td>{entry.driver?.fullName}</td><td>{types[entry.kind]}</td>
             <td>{entry.trip ? tripLabel(entry.trip) : "—"}</td><td>{entry.hours ?? "—"}</td>
             <td>{formatAmount(entry.amount)}</td><td>{statuses[entry.status]}</td><td>{entry.notes || "—"}</td>
-            <td>{entry.status === "pending" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => editor.open(entry.id)}>Editar</button>}</td>
+            <td>{editable && entry.status === "pending" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => editor.open(entry.id)}>Editar</button>}</td>
           </tr>)}
           {!filteredEntries.length && <tr><td colSpan={9} className="text-muted">No hay entradas que coincidan con los filtros.</td></tr>}
         </tbody>

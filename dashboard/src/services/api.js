@@ -33,6 +33,9 @@ export const apiFetch = async (endpoint, options = {}) => {
       detail: { message: payload.error, token: session.token },
     }));
   }
+  if (payload?.code === "ORGANIZATION_READ_ONLY" && session?.token) {
+    window.dispatchEvent(new CustomEvent("organization-read-only", { detail: { token: session.token } }));
+  }
   if (!response.ok) throw new ApiError(response.status, payload?.error || "No se pudo completar la solicitud.", payload);
   return payload;
 };

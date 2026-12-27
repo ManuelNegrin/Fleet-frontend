@@ -3,6 +3,7 @@ import { getCurrentUser, login as loginRequest } from "../services/auth";
 import { clearSession, readSession, saveSession } from "../services/session";
 
 const AuthContext = createContext(null);
+const permits = (user, permission) => Boolean(user?.isPlatformAdmin || user?.permissions?.includes(permission));
 
 export function AuthProvider({ children }) {
   const [initialSession] = useState(readSession);
@@ -36,8 +37,19 @@ export function AuthProvider({ children }) {
       setAccessMessage(event.detail.message);
       logout();
     }
+    function onOrganizationReadOnly(event) {
+      const current = readSession();
+      if (current?.token !== event.detail.token || current.user?.readOnly) return;
+      const updated = { ...current, user: { ...current.user, readOnly: true } };
+      saveSession(updated);
+      setSession(updated);
+    }
     window.addEventListener("demo-expired", onDemoExpired);
-    return () => window.removeEventListener("demo-expired", onDemoExpired);
+    window.addEventListener("organization-read-only", onOrganizationReadOnly);
+    return () => {
+      window.removeEventListener("demo-expired", onDemoExpired);
+      window.removeEventListener("organization-read-only", onOrganizationReadOnly);
+    };
   }, [logout]);
 
   useEffect(() => {
@@ -61,7 +73,8 @@ export function AuthProvider({ children }) {
     accessMessage,
     login,
     logout,
-    hasPermission: (permission) => Boolean(session?.user?.isPlatformAdmin || session?.user?.permissions?.includes(permission)),
+    hasPermission: (permission) => permits(session?.user, permission),
+    canWrite: (permission) => !session?.user?.readOnly && permits(session?.user, permission),
   }), [session, loading, login, logout, accessMessage]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

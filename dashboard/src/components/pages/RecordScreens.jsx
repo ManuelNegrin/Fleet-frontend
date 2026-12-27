@@ -1,9 +1,9 @@
-export function RecordListHeader({ title, onRefresh, createLabel, onCreate, children }) {
+export function RecordListHeader({ title, onRefresh, createLabel, onCreate, canCreate = true, children }) {
   return (
     <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
       <h1 className="h3 mb-0">{title}</h1>
       <div className="d-flex flex-wrap gap-2">
-        {onCreate && <button type="button" className="btn btn-primary" onClick={onCreate}>{createLabel}</button>}
+        {onCreate && <button type="button" aria-disabled={!canCreate} className={canCreate ? "btn btn-primary" : "btn btn-outline-secondary opacity-75"} onClick={onCreate}>{createLabel}</button>}
         {children}
         <button type="button" className="btn btn-outline-primary" onClick={onRefresh}>Actualizar</button>
       </div>
@@ -18,7 +18,7 @@ export function RecordFormScreen({ editor, createTitle, editTitle, children }) {
       {!editor.allowed || editor.error ? (
         <>
           <div className="alert alert-danger" role="alert">
-            {editor.allowed ? editor.error.message : "No tienes permiso para realizar esta acción."}
+            {editor.allowed ? editor.error.message : editor.deniedMessage}
           </div>
           <button type="button" className="btn btn-outline-secondary" onClick={editor.close}>Volver al listado</button>
         </>

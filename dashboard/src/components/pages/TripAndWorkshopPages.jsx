@@ -121,14 +121,14 @@ const useCollection = (endpoint, enabled = true) => {
 
 export function TripsPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { hasPermission, canWrite } = useAuth();
   const trips = useCollection("/api/viajes");
   const customers = useCollection("/api/clientes", hasPermission("customers.read"));
   const vehicles = useCollection("/api/vehiculos", hasPermission("vehicles.read"));
   const drivers = useCollection("/api/choferes", hasPermission("drivers.read"));
-  const canCreate = hasPermission("trips.create");
-  const canUpdate = hasPermission("trips.update");
-  const canCancel = hasPermission("trips.cancel");
+  const canCreate = canWrite("trips.create");
+  const canUpdate = canWrite("trips.update");
+  const canCancel = canWrite("trips.cancel");
   const editor = useRecordEditor("/viajes", "/api/viajes", {
     canCreate, canUpdate, emptyForm: emptyTrip, toForm: tripToForm,
   });
@@ -685,7 +685,7 @@ export function TripsPage() {
   );
   return (
     <>
-      <RecordListHeader title="Viajes" onRefresh={refresh} createLabel="Nuevo viaje" onCreate={canCreate ? () => editor.open() : undefined} />
+      <RecordListHeader title="Viajes" onRefresh={refresh} createLabel="Nuevo viaje" canCreate={canCreate} onCreate={() => editor.open()} />
       <div>
           <RecordFilters>
             <div className="row g-2">
@@ -919,11 +919,11 @@ export function TripsPage() {
 
 export function WorkOrdersPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { hasPermission, canWrite } = useAuth();
   const orders = useCollection("/api/ordenes-taller");
   const vehicles = useCollection("/api/vehiculos", hasPermission("vehicles.read"));
-  const canCreate = hasPermission("work_orders.create");
-  const canUpdate = hasPermission("work_orders.update");
+  const canCreate = canWrite("work_orders.create");
+  const canUpdate = canWrite("work_orders.update");
   const editor = useRecordEditor("/taller", "/api/ordenes-taller", {
     canCreate, canUpdate, emptyForm: emptyWorkOrder, toForm: workOrderToForm,
   });
@@ -1085,7 +1085,7 @@ export function WorkOrdersPage() {
   );
   return (
     <>
-      <RecordListHeader title="Órdenes de taller" onRefresh={refresh} createLabel="Nueva orden" onCreate={canCreate ? () => editor.open() : undefined} />
+      <RecordListHeader title="Órdenes de taller" onRefresh={refresh} createLabel="Nueva orden" canCreate={canCreate} onCreate={() => editor.open()} />
       <div>
           <RecordFilters>
             <div className="row g-2">

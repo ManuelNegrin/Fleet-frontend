@@ -27,12 +27,12 @@ const useCustomers = () => {
 };
 
 export function CustomersPage() {
-  const { hasPermission } = useAuth();
+  const { canWrite } = useAuth();
   const navigate = useNavigate();
   const customers = useCustomers();
-  const canCreate = hasPermission("customers.create");
-  const canUpdate = hasPermission("customers.update");
-  const canDelete = hasPermission("customers.delete");
+  const canCreate = canWrite("customers.create");
+  const canUpdate = canWrite("customers.update");
+  const canDelete = canWrite("customers.delete");
   const editor = useRecordEditor("/clientes", "/api/clientes", {
     canCreate, canUpdate, emptyForm: emptyCustomer, toForm: customerToForm,
   });
@@ -65,7 +65,7 @@ export function CustomersPage() {
     </RecordFormScreen>
   );
   return <>
-    <RecordListHeader title="Clientes" onRefresh={customers.refresh} createLabel="Nuevo cliente" onCreate={canCreate ? () => editor.open() : undefined} />
+    <RecordListHeader title="Clientes" onRefresh={customers.refresh} createLabel="Nuevo cliente" canCreate={canCreate} onCreate={() => editor.open()} />
     <div className="card shadow-sm table-responsive"><table className="table mb-0"><thead><tr><th>Cliente</th><th>RUT</th><th>Contacto</th><th>Telefono</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{customers.items.map((customer) => <tr key={customer.id}><td>{customer.name}</td><td>{customer.taxId || "-"}</td><td>{customer.contactName || "-"}</td><td>{customer.phone || "-"}</td><td>{labels[customer.status] || customer.status}</td><td className="text-nowrap"><button className="btn btn-sm btn-outline-secondary me-1" onClick={() => navigate(`/clientes/${customer.id}`)}>Detalle</button>{canUpdate && <button className="btn btn-sm btn-outline-primary me-1" onClick={() => edit(customer)}>Editar</button>}{canDelete && customer.status === "active" && <button className="btn btn-sm btn-outline-danger" onClick={() => deactivate(customer)}>Baja</button>}</td></tr>)}{!customers.items.length && <tr><td colSpan="6" className="text-muted">No hay clientes registrados.</td></tr>}</tbody></table></div>
   </>;
 }

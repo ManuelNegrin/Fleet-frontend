@@ -45,12 +45,12 @@ const DetailLayout = ({ title, backTo, children }) => {
 };
 
 export function DriversPage() {
-  const { hasPermission } = useAuth();
+  const { canWrite } = useAuth();
   const navigate = useNavigate();
   const drivers = useCollection("/api/choferes");
-  const canCreate = hasPermission("drivers.create");
-  const canUpdate = hasPermission("drivers.update");
-  const canDelete = hasPermission("drivers.delete");
+  const canCreate = canWrite("drivers.create");
+  const canUpdate = canWrite("drivers.update");
+  const canDelete = canWrite("drivers.delete");
   const editor = useRecordEditor("/choferes", "/api/choferes", {
     canCreate, canUpdate, emptyForm: emptyDriver, toForm: driverToForm,
   });
@@ -80,7 +80,7 @@ export function DriversPage() {
     </RecordFormScreen>
   );
   return <>
-    <RecordListHeader title="Choferes" onRefresh={drivers.refresh} createLabel="Nuevo chofer" onCreate={canCreate ? () => editor.open() : undefined} />
+    <RecordListHeader title="Choferes" onRefresh={drivers.refresh} createLabel="Nuevo chofer" canCreate={canCreate} onCreate={() => editor.open()} />
     <div className="card shadow-sm table-responsive"><table className="table mb-0"><thead><tr><th>Nombre</th><th>Documento</th><th>Telefono</th><th>Libreta</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{drivers.items.map((driver) => <tr key={driver.id}><td>{driver.fullName}</td><td>{driver.document}</td><td>{driver.phone || "-"}</td><td>{displayDate(driver.licenseExpiresAt)}</td><td>{driverStatuses[driver.status] || driver.status}</td><td className="text-nowrap"><button className="btn btn-sm btn-outline-secondary me-1" onClick={() => navigate(`/choferes/${driver.id}`)}>Detalle</button>{canUpdate && <button className="btn btn-sm btn-outline-primary me-1" onClick={() => editor.open(driver.id)}>Editar</button>}{canDelete && <button className="btn btn-sm btn-outline-danger" onClick={() => remove(driver)}>Baja</button>}</td></tr>)}{!drivers.items.length && <tr><td colSpan="6" className="text-muted">No hay choferes registrados.</td></tr>}</tbody></table></div>
   </>;
 }
@@ -95,14 +95,14 @@ export function DriverDetailPage() {
 }
 
 export function FuelTicketsPage() {
-  const { hasPermission } = useAuth();
+  const { hasPermission, canWrite } = useAuth();
   const navigate = useNavigate();
   const tickets = useCollection("/api/consumos");
   const vehicles = useCollection("/api/vehiculos", hasPermission("vehicles.read"));
   const trips = useCollection("/api/viajes", hasPermission("trips.read"));
   const [filters, setFilters] = useState(emptyTicketFilters);
-  const canCreate = hasPermission("fuel_tickets.create");
-  const canUpdate = hasPermission("fuel_tickets.update");
+  const canCreate = canWrite("fuel_tickets.create");
+  const canUpdate = canWrite("fuel_tickets.update");
   const editor = useRecordEditor("/combustible", "/api/consumos", {
     canCreate, canUpdate, emptyForm: emptyTicket, toForm: ticketToForm,
   });
@@ -180,7 +180,7 @@ export function FuelTicketsPage() {
     </RecordFormScreen>
   );
   return <>
-    <RecordListHeader title="Combustible" onRefresh={refresh} createLabel="Nuevo ticket" onCreate={canCreate ? () => editor.open() : undefined} />
+    <RecordListHeader title="Combustible" onRefresh={refresh} createLabel="Nuevo ticket" canCreate={canCreate} onCreate={() => editor.open()} />
     <RecordFilters><div className="row g-2">
       <div className="col-md-6"><FormField label="Buscar ticket"><input className="form-control" placeholder="Vehículo, proveedor o nota" value={filters.search} onChange={(event) => setFilter("search", event.target.value)} /></FormField></div>
       <div className="col-md-3"><FormField label="Vehículo"><select className="form-select" value={filters.vehicleId} onChange={(event) => setFilter("vehicleId", event.target.value)}><option value="">Todos los vehículos</option>{vehicles.items.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.licensePlate}</option>)}</select></FormField></div>

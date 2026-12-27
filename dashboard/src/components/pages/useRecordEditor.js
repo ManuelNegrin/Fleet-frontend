@@ -1,16 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useMatch, useNavigate } from "react-router-dom";
 import { apiFetch } from "../../services/api";
+import { toast } from "react-toastify";
+import { useAuth } from "../../context/useAuth";
 
 // The module stays mounted across its list and form routes, preserving filters.
 export default function useRecordEditor(listPath, endpoint, { canCreate, canUpdate, emptyForm, toForm }) {
   const { key, state } = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const createMatch = useMatch(`${listPath}/nuevo`);
   const editMatch = useMatch(`${listPath}/:recordId/editar`);
   const recordId = editMatch?.params.recordId;
   const isForm = Boolean(createMatch || editMatch);
   const allowed = Boolean(recordId ? canUpdate : canCreate);
+  const deniedMessage = user?.readOnly
+    ? "No autorizado. La organización está en modo solo lectura."
+    : "No autorizado. No tenés permiso para realizar esta acción.";
   const [loaded, setLoaded] = useState(null);
   const [draft, setDraft] = useState(null);
   const activeKey = useRef(null);
@@ -42,6 +48,10 @@ export default function useRecordEditor(listPath, endpoint, { canCreate, canUpda
   };
 
   const open = (id) => {
+    if (!(id ? canUpdate : canCreate)) {
+      toast.error(deniedMessage);
+      return;
+    }
     const suffix = id ? `${encodeURIComponent(id)}/editar` : "nuevo";
     navigate(`${listPath}/${suffix}`, { state: { recordList: listPath } });
   };
@@ -55,7 +65,7 @@ export default function useRecordEditor(listPath, endpoint, { canCreate, canUpda
   };
 
   return {
-    key, isForm, allowed, recordId, editing, form, setForm, open, close,
+    key, isForm, allowed, deniedMessage, recordId, editing, form, setForm, open, close,
     loading: Boolean(recordId && !result),
     error: result?.error,
   };

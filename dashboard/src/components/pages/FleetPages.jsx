@@ -42,11 +42,11 @@ const useVehicles = (canReadDrivers) => {
 
 export function VehiclesPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { hasPermission, canWrite } = useAuth();
   const { items, drivers, refresh } = useVehicles(hasPermission("drivers.read"));
-  const canCreate = hasPermission("vehicles.create");
-  const canUpdate = hasPermission("vehicles.update");
-  const canDelete = hasPermission("vehicles.delete");
+  const canCreate = canWrite("vehicles.create");
+  const canUpdate = canWrite("vehicles.update");
+  const canDelete = canWrite("vehicles.delete");
   const editor = useRecordEditor("/vehiculos", "/api/vehiculos", {
     canCreate, canUpdate, emptyForm: emptyVehicle, toForm: vehicleToForm,
   });
@@ -94,7 +94,7 @@ export function VehiclesPage() {
     </RecordFormScreen>
   );
   return <>
-    <RecordListHeader title="Vehículos" onRefresh={refresh} createLabel="Nuevo vehículo" onCreate={canCreate ? () => editor.open() : undefined} />
+    <RecordListHeader title="Vehículos" onRefresh={refresh} createLabel="Nuevo vehículo" canCreate={canCreate} onCreate={() => editor.open()} />
     <RecordFilters><div className="row g-2">
       <div className="col-md-5"><FormField label="Buscar vehículo"><input className="form-control" placeholder="Matrícula, marca o modelo" value={search} onChange={(event) => setSearch(event.target.value)} /></FormField></div>
       <div className="col-md-4"><FormField label="Tipo"><select className="form-select" value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="">Todos los tipos</option><option value="truck">Camiones</option><option value="trailer">Remolques</option></select></FormField></div>
