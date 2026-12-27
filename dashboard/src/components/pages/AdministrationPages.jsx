@@ -15,6 +15,41 @@ const roleLabels = {
   Mechanics: "Mecanica",
 };
 
+const planLabels = new Map([
+  ["basic", "Básico"],
+  ["professional", "Profesional"],
+  ["enterprise", "Empresarial"],
+  ["demo", "Demo"],
+]);
+
+function OrganizationSummary({ organization }) {
+  const fields = [
+    ["RUT / identificación fiscal", organization.taxId],
+    ["Dirección", organization.address],
+    ["Teléfono", organization.phone],
+    ["Contacto de facturación", organization.billingContact],
+    ["Estado", organization.status === "active" ? "Activa" : "Suspendida"],
+    ["Plan de pago", planLabels.get(organization.planCode) ?? (organization.planCode || "Sin plan asignado")],
+  ];
+
+  return (
+    <section className="card shadow-sm" aria-labelledby="organization-summary-title">
+      <h2 id="organization-summary-title" className="card-header h6 mb-0">Datos de la organización</h2>
+      <div className="card-body">
+        <p className="h5 text-break mb-3">{organization.name}</p>
+        <dl className="row g-3 mb-0">
+          {fields.filter(([, value]) => value).map(([label, value]) => (
+            <div className="col-sm-6 col-xl-4" key={label}>
+              <dt className="small text-muted">{label}</dt>
+              <dd className="text-break mb-0">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 const emptyUserForm = {
   fullName: "",
   email: "",
@@ -136,25 +171,27 @@ export function UserAdministrationPage() {
     </RecordFormScreen>
   );
   return <>
-    <RecordListHeader title="Administración de organización" onRefresh={load} createLabel="Nuevo usuario" onCreate={() => editor.open()} />
+    <RecordListHeader title="Administración de organización" onRefresh={load} />
     <div className="row g-4">
+      {organization && <div className="col-12"><OrganizationSummary organization={organization} /></div>}
       <div className="col-12">
-        <div className="card shadow-sm table-responsive">
-          <div className="card-header">Usuarios</div>
-          <table className="table mb-0">
+        <section className="card shadow-sm" aria-labelledby="organization-users-title">
+          <div className="card-header d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <h2 id="organization-users-title" className="h6 mb-0">Usuarios</h2>
+            <button type="button" className="btn btn-primary" onClick={() => editor.open()}>Nuevo usuario</button>
+          </div>
+          <div className="table-responsive">
+            <table className="table mb-0">
             <thead><tr><th>Nombre</th><th>Email</th><th>Estado</th><th>Perfiles</th><th /></tr></thead>
             <tbody>{users.map((item) => <tr key={item.id}>
               <td>{item.fullName}</td><td>{item.email}</td><td>{userStatus(item.status)}</td>
               <td>{item.roles.map((role) => roleLabels[role.name] || role.name).join(", ") || "-"}</td>
               <td className="text-nowrap"><button className="btn btn-sm btn-outline-primary me-1" onClick={() => editor.open(item.id)}>Editar</button>{item.id !== user.id && item.status === "active" && <button className="btn btn-sm btn-outline-danger" onClick={() => deactivate(item)}>Desactivar</button>}</td>
             </tr>)}</tbody>
-          </table>
-        </div>
+            </table>
+          </div>
+        </section>
       </div>
-      {organization && <div className="col-12"><div className="card card-body shadow-sm">
-        <strong>{organization.name}</strong>
-        <span className="text-muted">Plan {organization.planCode} · {organization.status === "active" ? "Activo" : "Suspendido"}</span>
-      </div></div>}
       {hasPermission("audit.read") && <div className="col-12"><div className="card shadow-sm"><div className="card-header">Auditoria reciente</div><ul className="list-group list-group-flush">{audit.slice(0, 20).map((entry) => <li className="list-group-item" key={entry.id}><strong>{entry.action}</strong> · {entry.actor?.fullName || "Sistema"}</li>)}</ul></div></div>}
     </div>
   </>;
