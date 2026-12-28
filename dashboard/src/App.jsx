@@ -17,6 +17,8 @@ import { CustomerDetailPage, CustomersPage } from "./components/pages/CustomerPa
 import ConsumptionPage from "./components/pages/ConsumptionPage";
 import DriverEntriesPage from "./components/pages/DriverEntriesPage";
 
+import { ReportsPage } from "./components/pages/ReportsPage";
+
 function PlatformRedirect() {
   const { logout } = useAuth();
   const url = import.meta.env.VITE_PLATFORM_CONSOLE_URL;
@@ -50,6 +52,7 @@ export default function App() {
     <Route element={<ProtectedRoute />}>
       <Route element={<Layout />}>
         <Route index element={<HomePage />} />
+        <Route path="reportes" element={<ReportsPage />} />
         <Route element={<ProtectedRoute permission="fuel_tickets.read" />}>
           <Route path="consumos" element={<ConsumptionPage />} />
         </Route>

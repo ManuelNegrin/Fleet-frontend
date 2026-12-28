@@ -158,13 +158,6 @@ export default function ConsumptionPage() {
                             {date(v.lastTrip.departureAt)}
                           </div>
                           <Metric data={v.lastTrip.consumption} />
-                          {v.lastTrip.consumption?.shared && (
-                            <div>
-                              <span className="badge text-bg-info">
-                                Consumo compartido
-                              </span>
-                            </div>
-                          )}
                           {v.lastTrip.consumption?.needsReview && (
                             <div className="small text-warning">
                               Revisar asociación de camión

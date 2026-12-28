@@ -13,6 +13,7 @@ const links = [
   ["/combustible", "Combustible", "fuel_tickets.read"],
   ["/consumos", "Consumos", "fuel_tickets.read"],
   ["/taller", "Órdenes de taller", "work_orders.read"],
+  ["/reportes", "Reportes", null],
   ["/admin", "Administración", "users.manage"],
   ["/perfil", "Mi perfil", null],
 ];
@@ -26,7 +27,7 @@ function Navigation({ onSelect }) {
       <nav aria-label="Navegación principal" className="nav nav-pills flex-column gap-1 mb-3">
         {links
           .filter(
-            ([, , permission]) => !permission || hasPermission(permission),
+            ([path, , permission]) => path === "/reportes" ? hasPermission("work_orders.read") || (hasPermission("trips.read") && hasPermission("fuel_tickets.read")) : !permission || hasPermission(permission),
           )
           .map(([to, text]) => (
             <NavLink
