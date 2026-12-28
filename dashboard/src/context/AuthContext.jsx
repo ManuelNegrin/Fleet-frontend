@@ -68,6 +68,7 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => ({
     user: session?.user || null,
+    isOrganizationAdmin: Boolean(session?.user?.roles?.includes("Administrator")),
     token: session?.token || null,
     loading,
     accessMessage,

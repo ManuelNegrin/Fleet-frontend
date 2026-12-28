@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { toast } from "react-toastify";
 import { apiFetch } from "../../services/api";
 import { useAuth } from "../../context/useAuth";
+import { availableReports } from "../../services/reportAccess";
 
 const labels = { pending: "Pendiente", in_progress: "En curso", completed: "Completado", cancelled: "Cancelado", available: "Disponible", in_service: "En servicio", maintenance: "En taller", inactive: "Inactivo", active: "Activo", voided: "Anulado" };
 const error = (value) => toast.error(value.message || "No se pudo completar la solicitud.");
@@ -35,13 +37,24 @@ function ResourcePage({ title, endpoint, fields, columns, prepare = (body) => bo
 }
 
 function DashboardPage() {
-  const { hasPermission } = useAuth();
+  const auth = useAuth();
+  const { hasPermission } = auth;
+  const showReports = availableReports(auth).length > 0;
   const [data, setData] = useState(null); const [loading, setLoading] = useState(true);
   const load = useCallback(async () => { setLoading(true); try { setData(await apiFetch("/api/dashboard")); } catch (value) { error(value); } finally { setLoading(false); } }, []);
-  useEffect(() => { load(); }, [load]); if (!data) return <Loading loading={loading} />;
+  useEffect(() => { load(); }, [load]);
+  const header = (
+    <Header title="Resumen operativo">
+      <div className="d-flex flex-wrap gap-2">
+        {showReports && <Link className="btn btn-primary" to="/reportes">Ver reportes</Link>}
+        <button type="button" className="btn btn-outline-primary" onClick={load}>Actualizar</button>
+      </div>
+    </Header>
+  );
+  if (!data) return <>{header}<Loading loading={loading} /></>;
   const cards = [["Viajes en curso", data.summary.activeTrips], ["Viajes pendientes", data.summary.pendingTrips], ["Camiones disponibles", data.summary.availableTrucks], ["Remolques disponibles", data.summary.availableTrailers]];
   if (hasPermission("work_orders.read")) cards.push(["Unidades en taller", data.summary.vehiclesInWorkshop]);
-  return <><Header title="Resumen operativo"><button className="btn btn-outline-primary" onClick={load}>Actualizar</button></Header><div className="row g-3 mb-4">{cards.map(([name, value]) => <div className="col-sm-6 col-lg" key={name}><div className="card shadow-sm h-100"><div className="card-body"><div className="small text-muted">{name}</div><div className="display-6">{value}</div></div></div></div>)}</div><div className="row g-4"><div className="col-lg-6"><div className="card shadow-sm"><div className="card-header">Viajes en curso</div><ul className="list-group list-group-flush">{data.activeTrips.length ? data.activeTrips.map((trip) => <li className="list-group-item" key={trip.id}><strong>{trip.origin} - {trip.destination}</strong><br /><small>{trip.truck?.licensePlate || "Sin camion"} / {trip.trailer?.licensePlate} - {trip.driver?.fullName}</small></li>) : <li className="list-group-item text-muted">Sin viajes en curso.</li>}</ul></div></div>{hasPermission("fuel_tickets.read") && <div className="col-lg-6"><div className="card shadow-sm"><div className="card-header">Consumo del último viaje con tickets asociados (km/l)</div><ul className="list-group list-group-flush">{data.fuelConsumption.length ? data.fuelConsumption.map((row) => <li className="list-group-item d-flex justify-content-between gap-3" key={row.vehicleId}><span><strong>{row.licensePlate}</strong><br /><small className="text-muted">{row.origin} - {row.destination} · {date(row.departureAt)}</small></span><strong className="text-nowrap">{Number(row.kmPerLiter).toFixed(2)} km/l{row.needsReview && <small className="d-block text-warning">Revisar camión</small>}</strong></li>) : <li className="list-group-item text-muted">Se requieren intervalos con distancia válida y viajes asociados.</li>}</ul></div></div>}</div></>;
+  return <>{header}<div className="row g-3 mb-4">{cards.map(([name, value]) => <div className="col-sm-6 col-lg" key={name}><div className="card shadow-sm h-100"><div className="card-body"><div className="small text-muted">{name}</div><div className="display-6">{value}</div></div></div></div>)}</div><div className="row g-4"><div className="col-lg-6"><div className="card shadow-sm"><div className="card-header">Viajes en curso</div><ul className="list-group list-group-flush">{data.activeTrips.length ? data.activeTrips.map((trip) => <li className="list-group-item" key={trip.id}><strong>{trip.origin} - {trip.destination}</strong><br /><small>{trip.truck?.licensePlate || "Sin camion"} / {trip.trailer?.licensePlate} - {trip.driver?.fullName}</small></li>) : <li className="list-group-item text-muted">Sin viajes en curso.</li>}</ul></div></div>{hasPermission("fuel_tickets.read") && <div className="col-lg-6"><div className="card shadow-sm"><div className="card-header">Consumo del último viaje con tickets asociados (km/l)</div><ul className="list-group list-group-flush">{data.fuelConsumption.length ? data.fuelConsumption.map((row) => <li className="list-group-item d-flex justify-content-between gap-3" key={row.vehicleId}><span><strong>{row.licensePlate}</strong><br /><small className="text-muted">{row.origin} - {row.destination} · {date(row.departureAt)}</small></span><strong className="text-nowrap">{Number(row.kmPerLiter).toFixed(2)} km/l{row.needsReview && <small className="d-block text-warning">Revisar camión</small>}</strong></li>) : <li className="list-group-item text-muted">Se requieren intervalos con distancia válida y viajes asociados.</li>}</ul></div></div>}</div></>;
 }
 
 function VehiclesPage() { return <ResourcePage title="Vehiculos" endpoint="/api/vehiculos" fields={[{ name: "licensePlate", placeholder: "Matricula", required: true }, { name: "type", type: "select", initial: "truck", options: [{ value: "truck", label: "Camion" }, { value: "trailer", label: "Remolque" }], required: true }, { name: "brand", placeholder: "Marca" }, { name: "model", placeholder: "Modelo" }, { name: "status", type: "select", initial: "available", options: [{ value: "available", label: "Disponible" }, { value: "in_service", label: "En servicio" }, { value: "maintenance", label: "En taller" }, { value: "inactive", label: "Inactivo" }] }]} columns={[{ label: "Matricula", value: (item) => item.licensePlate }, { label: "Tipo", value: (item) => item.type === "truck" ? "Camion" : "Remolque" }, { label: "Estado", value: (item) => status(item.status) }, { label: "Chofer", value: (item) => item.currentDriver?.fullName || "-" }]} />; }

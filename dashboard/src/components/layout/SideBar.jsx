@@ -1,59 +1,111 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Offcanvas from "react-bootstrap/Offcanvas";
-import { NavLink, useNavigate } from "react-router-dom";
+import { matchPath, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/useAuth";
 
-const links = [
-  ["/", "Resumen", "dashboard.read"],
-  ["/viajes", "Viajes", "trips.read"],
-  ["/clientes", "Clientes", "customers.read"],
-  ["/vehiculos", "Vehículos", "vehicles.read"],
-  ["/choferes", "Choferes", "drivers.read"],
-  ["/viaticos", "Viáticos", "driver_entries.manage"],
-  ["/combustible", "Combustible", "fuel_tickets.read"],
-  ["/consumos", "Consumos", "fuel_tickets.read"],
-  ["/taller", "Órdenes de taller", "work_orders.read"],
-  ["/reportes", "Reportes", null],
-  ["/admin", "Administración", "users.manage"],
-  ["/perfil", "Mi perfil", null],
+const menu = [
+  { to: "/", label: "Resumen", permission: "dashboard.read" },
+  { to: "/viajes", label: "Viajes", permission: "trips.read" },
+  { to: "/clientes", label: "Clientes", permission: "customers.read" },
+  { to: "/vehiculos", label: "Vehículos", permission: "vehicles.read" },
+  {
+    label: "Personal",
+    children: [
+      { to: "/choferes", label: "Choferes", permission: "drivers.read" },
+      { to: "/viaticos", label: "Viáticos", permission: "driver_entries.manage" },
+    ],
+  },
+  {
+    label: "Combustible",
+    children: [
+      { to: "/combustible", label: "Tickets", permission: "fuel_tickets.read" },
+      { to: "/consumos", label: "Consumos", permission: "fuel_tickets.read" },
+    ],
+  },
+  {
+    label: "Taller",
+    children: [
+      { to: "/taller", label: "Órdenes de taller", permission: "work_orders.read" },
+      { label: "Stock de taller", permission: "work_orders.read" },
+    ],
+  },
+  { to: "/admin", label: "Administración", permission: "users.manage" },
 ];
+
+function MenuLink({ to, label, onSelect }) {
+  return <NavLink to={to} end={to === "/"} onClick={onSelect} className="nav-link">{label}</NavLink>;
+}
+
+function MenuGroup({ item, active, expanded, onToggle, onSelect }) {
+  const id = useId();
+  return (
+    <div>
+      <button
+        type="button"
+        className={`nav-link nav-group-toggle w-100 d-flex justify-content-between align-items-center ${active ? "has-active-link" : ""}`}
+        aria-expanded={expanded}
+        aria-controls={id}
+        onClick={onToggle}
+      >
+        {item.label}
+        <span className="nav-group-chevron" aria-hidden="true" />
+      </button>
+      <div id={id} className="nav-submenu ms-3 ps-2 mt-1" hidden={!expanded}>
+        {item.children.map(({ to, label }) => to ? (
+          <MenuLink key={label} to={to} label={label} onSelect={onSelect} />
+        ) : (
+          <button key={label} type="button" className="nav-link nav-coming-soon w-100 text-start" disabled>
+            {label}
+            <small className="d-block">Próximamente</small>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function Navigation({ onSelect }) {
   const { user, logout, hasPermission } = useAuth();
+  const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [disclosure, setDisclosure] = useState(null);
+  const items = menu
+    .map((item) => item.children ? { ...item, children: item.children.filter(({ permission }) => hasPermission(permission)) } : item)
+    .filter((item) => item.children ? item.children.some(({ to }) => to) : hasPermission(item.permission));
+  const activeGroup = items.find(({ children }) =>
+    children?.some(({ to }) => to && matchPath({ path: to, end: false }, pathname)),
+  )?.label;
+  const expandedGroup = disclosure?.pathname === pathname ? disclosure.label : activeGroup;
+
   return (
     <>
-      <div className="small text-white-50 mb-3">{user?.fullName}</div>
-      <nav aria-label="Navegación principal" className="nav nav-pills flex-column gap-1 mb-3">
-        {links
-          .filter(
-            ([path, , permission]) => path === "/reportes" ? hasPermission("work_orders.read") || (hasPermission("trips.read") && hasPermission("fuel_tickets.read")) : !permission || hasPermission(permission),
-          )
-          .map(([to, text]) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === "/"}
-              onClick={onSelect}
-              className={({ isActive }) =>
-                `nav-link ${isActive ? "active" : ""}`
-              }
-            >
-              {text}
-            </NavLink>
-          ))}
+      <nav aria-label="Navegación principal" className="nav nav-pills flex-column gap-1 mt-2 mb-3">
+        {items.map((item) => item.children ? (
+          <MenuGroup
+            key={item.label}
+            item={item}
+            active={activeGroup === item.label}
+            expanded={expandedGroup === item.label}
+            onToggle={() => setDisclosure({ pathname, label: expandedGroup === item.label ? null : item.label })}
+            onSelect={onSelect}
+          />
+        ) : <MenuLink key={item.to} {...item} onSelect={onSelect} />)}
       </nav>
-      <button
-        type="button"
-        className="btn btn-outline-light mt-auto"
-        onClick={() => {
-          onSelect?.();
-          logout();
-          navigate("/login", { replace: true });
-        }}
-      >
-        Salir
-      </button>
+      <div className="nav-account mt-auto pt-3 d-grid gap-2">
+        <div className="small text-white-50 text-break">{user?.fullName}</div>
+        <NavLink className="nav-link" to="/perfil" onClick={onSelect}>Mi perfil</NavLink>
+        <button
+          type="button"
+          className="btn btn-outline-light"
+          onClick={() => {
+            onSelect?.();
+            logout();
+            navigate("/login", { replace: true });
+          }}
+        >
+          Salir
+        </button>
+      </div>
     </>
   );
 }

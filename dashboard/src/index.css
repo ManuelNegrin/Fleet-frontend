@@ -8,6 +8,13 @@ button { cursor: pointer; }
 .sidebar .nav-link, .mobile-navigation .nav-link { color: #d9e3ee; }
 .sidebar .nav-link:hover, .sidebar .nav-link.active,
 .mobile-navigation .nav-link:hover, .mobile-navigation .nav-link.active { color: #fff; background: #12669e; }
+.nav-group-toggle.has-active-link { background: #243e5b; color: #fff; }
+.nav-group-chevron { width: .5rem; height: .5rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.nav-group-toggle[aria-expanded="true"] .nav-group-chevron { transform: rotate(225deg); }
+.nav-submenu { border-left: 1px solid #526278; }
+.sidebar .nav-link.nav-coming-soon, .mobile-navigation .nav-link.nav-coming-soon { color: #a8b5c5; }
+.nav-account { border-top: 1px solid #526278; }
+.nav-account .nav-link { padding: .5rem .75rem; border-radius: .375rem; }
 .mobile-header { min-height: 60px; background: #172337; color: #fff; }
 .mobile-menu-button, .mobile-navigation .nav-link, .mobile-navigation .btn-outline-light { min-height: 44px; }
 .mobile-navigation.offcanvas { --bs-offcanvas-width: min(320px, 85vw); --bs-offcanvas-bg: #172337; --bs-offcanvas-color: #fff; }

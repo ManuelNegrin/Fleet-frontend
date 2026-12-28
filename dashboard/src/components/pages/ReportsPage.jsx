@@ -1,21 +1,20 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "../../context/useAuth";
 import { apiFetch } from "../../services/api";
+import { availableReports } from "../../services/reportAccess";
 import FormField from "../FormField";
 
-const reports = [
-  ["truck", "Por camión", ["vehicles.read", "trips.read", "fuel_tickets.read", "work_orders.read"]],
-  ["driver", "Por chofer", ["drivers.read", "trips.read", "fuel_tickets.read", "work_orders.read"]],
-  ["management", "Gerencial", ["trips.read", "fuel_tickets.read"]],
-  ["client", "Por cliente", ["trips.read", "fuel_tickets.read"]],
-  ["workshop", "Taller por vehículo", ["work_orders.read"]],
-];
-
 export function ReportsPage() {
-  const { hasPermission } = useAuth();
-  const choices = reports.filter(([, , permissions]) => permissions.every(p => hasPermission(p)));
-  const [chosen, setChosen] = useState("");
-  const kind = choices.find(([key]) => key === chosen)?.[0] || choices[0]?.[0];
+  const auth = useAuth();
+  const reports = availableReports(auth);
+  if (!auth.isOrganizationAdmin) return <p role="alert">Solo los administradores pueden descargar reportes.</p>;
+  if (!reports.length) return <p role="alert">Tu plan no incluye reportes disponibles.</p>;
+  return <ReportForm reports={reports} />;
+}
+
+function ReportForm({ reports }) {
+  const [selected, setKind] = useState("");
+  const kind = reports.find(([key]) => key === selected)?.[0] ?? reports[0][0];
   const [options, setOptions] = useState([]);
   const [id, setId] = useState("");
   const [from, setFrom] = useState("");
@@ -45,7 +44,7 @@ export function ReportsPage() {
         headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
       });
       const label = options.find(o => o.id === id)?.label || "";
-      const title = choices.find(([key]) => key === kind)[1];
+      const title = reports.find(([key]) => key === kind)[1];
       const link = document.createElement("a");
       link.href = URL.createObjectURL(file);
       link.download = [title, label, from, to].filter(Boolean).join("_") + ".xlsx";
@@ -54,15 +53,15 @@ export function ReportsPage() {
     } catch (e) { setError(e.message || "No se pudo generar el archivo."); }
     finally { setBusy(false); }
   }
-  return <><h1 className="h3 mb-4">Reportes</h1>{!kind ? <p>No tenés permisos para descargar reportes.</p> :
+  return <><h1 className="h3 mb-4">Reportes</h1>
     <form className="card card-body shadow-sm" onSubmit={download}><fieldset disabled={busy} className="row g-3">
-      <div className="col-md-6"><FormField label="Reporte"><select className="form-select" value={kind} onChange={e => setChosen(e.target.value)}>
-        {choices.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></FormField></div>
+      <div className="col-md-6"><FormField label="Reporte"><select className="form-select" value={kind} onChange={e => setKind(e.target.value)}>
+        {reports.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></FormField></div>
       {individual && <div className="col-md-6"><FormField label={kind === "truck" ? "Matrícula" : "Chofer"}><select className="form-select" required value={id} onChange={e => setId(e.target.value)}>
         <option value="">Seleccionar</option>{options.map(o => <option key={o.id} value={o.id}>{o.label}</option>)}</select></FormField></div>}
       <div className="col-md-6"><FormField label="Desde"><input className="form-control" required type="date" max={to || undefined} value={from} onChange={e => setFrom(e.target.value)} /></FormField></div>
       <div className="col-md-6"><FormField label="Hasta"><input className="form-control" required type="date" min={from || undefined} value={to} onChange={e => setTo(e.target.value)} /></FormField></div>
       <div><button className="btn btn-primary">{busy ? "Preparando Excel…" : "Descargar Excel"}</button></div>
-    </fieldset>{error && <p role="alert" className="text-danger mt-3">{error}</p>}</form>}</>;
+    </fieldset>{error && <p role="alert" className="text-danger mt-3">{error}</p>}</form></>;
 }
 

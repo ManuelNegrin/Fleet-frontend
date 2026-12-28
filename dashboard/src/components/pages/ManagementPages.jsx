@@ -180,7 +180,7 @@ export function FuelTicketsPage() {
     </RecordFormScreen>
   );
   return <>
-    <RecordListHeader title="Combustible" onRefresh={refresh} createLabel="Nuevo ticket" canCreate={canCreate} onCreate={() => editor.open()} />
+    <RecordListHeader title="Tickets de combustible" onRefresh={refresh} createLabel="Nuevo ticket" canCreate={canCreate} onCreate={() => editor.open()} />
     <RecordFilters><div className="row g-2">
       <div className="col-md-6"><FormField label="Buscar ticket"><input className="form-control" placeholder="Vehículo, proveedor o nota" value={filters.search} onChange={(event) => setFilter("search", event.target.value)} /></FormField></div>
       <div className="col-md-3"><FormField label="Vehículo"><select className="form-select" value={filters.vehicleId} onChange={(event) => setFilter("vehicleId", event.target.value)}><option value="">Todos los vehículos</option>{vehicles.items.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.licensePlate}</option>)}</select></FormField></div>
