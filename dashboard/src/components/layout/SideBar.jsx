@@ -12,7 +12,7 @@ const menu = [
     label: "Personal",
     children: [
       { to: "/choferes", label: "Choferes", permission: "drivers.read" },
-      { to: "/viaticos", label: "Viáticos", permission: "driver_entries.manage" },
+      { to: "/viaticos", label: "Viáticos", permission: "driver_entries.manage", demoOnly: true },
     ],
   },
   {
@@ -70,7 +70,13 @@ function Navigation({ onSelect }) {
   const navigate = useNavigate();
   const [disclosure, setDisclosure] = useState(null);
   const items = menu
-    .map((item) => item.children ? { ...item, children: item.children.filter(({ permission }) => hasPermission(permission)) } : item)
+    .map((item) => item.children ? {
+      ...item,
+      children: item.children.flatMap((child) => {
+        if (child.demoOnly && user?.driverEntriesEnabled !== true) return [{ label: child.label }];
+        return hasPermission(child.permission) ? [child] : [];
+      }),
+    } : item)
     .filter((item) => item.children ? item.children.some(({ to }) => to) : hasPermission(item.permission));
   const activeGroup = items.find(({ children }) =>
     children?.some(({ to }) => to && matchPath({ path: to, end: false }, pathname)),

@@ -6,6 +6,7 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
     fullName: "Administración",
     organizationId: "org",
     organization: { name: "Empresa de prueba" },
+    driverEntriesEnabled: true,
     permissions: ["driver_entries.manage", "drivers.read"],
   };
   const driver = { id: "driver", fullName: "Chofer de prueba" };

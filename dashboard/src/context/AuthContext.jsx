@@ -3,7 +3,10 @@ import { getCurrentUser, login as loginRequest } from "../services/auth";
 import { clearSession, readSession, saveSession } from "../services/session";
 
 const AuthContext = createContext(null);
-const permits = (user, permission) => Boolean(user?.isPlatformAdmin || user?.permissions?.includes(permission));
+const permits = (user, permission) => {
+  if (permission === "driver_entries.manage" && user?.driverEntriesEnabled !== true) return false;
+  return Boolean(user?.isPlatformAdmin || user?.permissions?.includes(permission));
+};
 
 export function AuthProvider({ children }) {
   const [initialSession] = useState(readSession);
