@@ -12,6 +12,7 @@ import TripGuideFileField from "../trips/TripGuideFileField";
 import TripGuideModal from "../trips/TripGuideModal";
 import TripGuidesPanel from "../trips/TripGuidesPanel";
 import useTripGuideCompletion from "../trips/useTripGuideCompletion";
+import WorkOrderTypesField from "../workshop/WorkOrderTypesField";
 
 const statuses = {
   pending: "Pendiente",
@@ -46,7 +47,7 @@ const emptyWorkOrder = {
   vehicleId: "",
   checkInAt: "",
   checkOutAt: "",
-  type: "",
+  workTypes: [],
   odometer: "",
   description: "",
 };
@@ -70,10 +71,14 @@ const workOrderToForm = (order) => ({
   vehicleId: order.vehicleId,
   checkInAt: dateValue(order.checkInAt),
   checkOutAt: dateValue(order.checkOutAt),
-  type: order.type || "",
+  workTypes: order.workTypes ?? null,
   odometer: order.odometer ?? "",
   description: order.description || "",
 });
+const workOrderTypeSummary = (order) => order.workTypes?.length
+  ? order.workTypes.join(" · ")
+  : order.type?.trim() || "Sin especificar";
+const matchesWorkType = (label, previous) => label.localeCompare(previous, "es", { sensitivity: "base" }) === 0;
 const createIdempotencyKey = () =>
   window.crypto?.randomUUID?.() ||
   `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -928,13 +933,18 @@ export function WorkOrdersPage() {
     canCreate, canUpdate, emptyForm: emptyWorkOrder, toForm: workOrderToForm,
   });
   const { editing: editingOrder, form, setForm } = editor;
+  const typeCatalog = useCollection("/api/ordenes-taller/tipos", editor.isForm && editor.allowed);
+  const legacyType = editingOrder?.type?.trim() || "";
+  const suggestedTypes = legacyType ? typeCatalog.items.filter((type) => matchesWorkType(type, legacyType)) : [];
+  const selectedTypes = form.workTypes ?? suggestedTypes;
+  const requiresTypes = !editingOrder || Boolean(editingOrder.workTypes?.length || suggestedTypes.length);
   const [draftStatuses, setDraftStatuses] = useState({});
   const [filters, setFilters] = useState(emptyWorkOrderFilters);
   const filteredOrders = useMemo(
     () =>
       orders.items.filter((order) => {
         const searchable =
-          `${order.vehicle?.licensePlate || ""} ${order.type || ""} ${order.description || ""}`.toLowerCase();
+          `${order.vehicle?.licensePlate || ""} ${order.workTypes?.join(" ") || ""} ${order.type || ""} ${order.description || ""}`.toLowerCase();
         const checkInAt = dateValue(order.checkInAt);
         if (
           filters.search &&
@@ -962,11 +972,14 @@ export function WorkOrdersPage() {
   };
   const submit = async (event) => {
     event.preventDefault();
+    if (requiresTypes && !selectedTypes.length) return toast.error("Seleccioná al menos un tipo de trabajo.");
     try {
+      const { workTypes: _workTypes, ...fields } = form;
       await apiFetch(editingOrder ? `/api/ordenes-taller/${editingOrder.id}` : "/api/ordenes-taller", {
         method: editingOrder ? "PUT" : "POST",
         body: {
-          ...form,
+          ...fields,
+          ...(selectedTypes.length ? { workTypes: selectedTypes } : {}),
           odometer: form.odometer ? Number(form.odometer) : null,
           checkOutAt: form.checkOutAt || null,
           ...(!editingOrder ? { status: "pending" } : {}),
@@ -1052,13 +1065,13 @@ export function WorkOrdersPage() {
               value={form.checkOutAt}
               onChange={(event) => setForm({ ...form, checkOutAt: event.target.value })}
             /></FormField>}
-            <FormField label="Tipo de trabajo"><input
-              className="form-control"
-              value={form.type}
-              onChange={(event) =>
-                setForm({ ...form, type: event.target.value })
-              }
-            /></FormField>
+            <WorkOrderTypesField
+              options={typeCatalog.items}
+              selected={selectedTypes}
+              onChange={(workTypes) => setForm((current) => ({ ...current, workTypes }))}
+              catalog={typeCatalog}
+              legacyType={suggestedTypes.length ? "" : legacyType}
+            />
             <FormField label="Odómetro (km)"><input
               className="form-control"
               type="number"
@@ -1077,7 +1090,7 @@ export function WorkOrdersPage() {
               required
             /></FormField>
             <div className="d-flex flex-wrap gap-2">
-              <button className="btn btn-primary">{editingOrder ? "Guardar cambios" : "Crear orden"}</button>
+              <button className="btn btn-primary" disabled={typeCatalog.loading || (!editingOrder && !typeCatalog.items.length)}>{editingOrder ? "Guardar cambios" : "Crear orden"}</button>
               <button type="button" className="btn btn-outline-secondary" onClick={editor.close}>Cancelar</button>
             </div>
           </form>
@@ -1179,7 +1192,7 @@ export function WorkOrdersPage() {
                 <tr>
                   <th>Vehiculo</th>
                   <th>Ingreso</th>
-                  <th>Tipo de trabajo</th>
+                  <th>Tipos de trabajo</th>
                   <th>Estado</th>
                   <th>Acciones</th>
                 </tr>
@@ -1189,7 +1202,7 @@ export function WorkOrdersPage() {
                   <tr key={order.id}>
                     <td>{order.vehicle?.licensePlate || "-"}</td>
                     <td>{displayDate(order.checkInAt)}</td>
-                    <td className="text-break">{order.type?.trim() || "Sin especificar"}</td>
+                    <td className="text-break">{workOrderTypeSummary(order)}</td>
                     <td>{statuses[order.status]}</td>
                     <td className="text-nowrap">
                       <button
@@ -1261,7 +1274,10 @@ export function WorkOrderDetailPage() {
     ["Estado", statuses[order.status] || order.status],
     ["Ingreso", displayDate(order.checkInAt)],
     ["Finalizacion", displayDate(order.checkOutAt)],
-    ["Tipo de trabajo", order.type?.trim() || "Sin especificar"],
+    ["Tipos de trabajo", workOrderTypeSummary(order)],
+    ...(order.workTypes?.length && order.type?.trim() && !order.workTypes.some((type) => matchesWorkType(type, order.type.trim()))
+      ? [["Tipo registrado anteriormente", order.type]]
+      : []),
     ["Odometro", order.odometer ?? "-"],
   ];
   return (
