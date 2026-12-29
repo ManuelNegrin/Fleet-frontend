@@ -1179,7 +1179,7 @@ export function WorkOrdersPage() {
                 <tr>
                   <th>Vehiculo</th>
                   <th>Ingreso</th>
-                  <th>Descripcion</th>
+                  <th>Tipo de trabajo</th>
                   <th>Estado</th>
                   <th>Acciones</th>
                 </tr>
@@ -1189,7 +1189,7 @@ export function WorkOrdersPage() {
                   <tr key={order.id}>
                     <td>{order.vehicle?.licensePlate || "-"}</td>
                     <td>{displayDate(order.checkInAt)}</td>
-                    <td>{order.description}</td>
+                    <td className="text-break">{order.type?.trim() || "Sin especificar"}</td>
                     <td>{statuses[order.status]}</td>
                     <td className="text-nowrap">
                       <button
@@ -1261,7 +1261,7 @@ export function WorkOrderDetailPage() {
     ["Estado", statuses[order.status] || order.status],
     ["Ingreso", displayDate(order.checkInAt)],
     ["Finalizacion", displayDate(order.checkOutAt)],
-    ["Tipo de trabajo", order.type || "-"],
+    ["Tipo de trabajo", order.type?.trim() || "Sin especificar"],
     ["Odometro", order.odometer ?? "-"],
   ];
   return (
@@ -1281,12 +1281,12 @@ export function WorkOrderDetailPage() {
             {rows.map(([label, value]) => (
               <div className="col-md-4" key={label}>
                 <div className="small text-muted">{label}</div>
-                <div>{value}</div>
+                <div className="text-break">{value}</div>
               </div>
             ))}
             <div className="col-12">
-              <div className="small text-muted">Descripcion del trabajo</div>
-              <div>{order.description}</div>
+              <div className="small text-muted">Descripción del trabajo</div>
+              <div className="text-break" style={{ whiteSpace: "pre-wrap" }}>{order.description}</div>
             </div>
           </div>
         </div>
