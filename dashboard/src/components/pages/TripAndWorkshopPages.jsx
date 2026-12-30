@@ -1070,7 +1070,7 @@ export function WorkOrdersPage() {
               selected={selectedTypes}
               onChange={(workTypes) => setForm((current) => ({ ...current, workTypes }))}
               catalog={typeCatalog}
-              legacyType={suggestedTypes.length ? "" : legacyType}
+              legacyType={editingOrder?.workTypes?.length || suggestedTypes.length ? "" : legacyType}
             />
             <FormField label="Odómetro (km)"><input
               className="form-control"
@@ -1275,7 +1275,8 @@ export function WorkOrderDetailPage() {
     ["Ingreso", displayDate(order.checkInAt)],
     ["Finalizacion", displayDate(order.checkOutAt)],
     ["Tipos de trabajo", workOrderTypeSummary(order)],
-    ...(order.workTypes?.length && order.type?.trim() && !order.workTypes.some((type) => matchesWorkType(type, order.type.trim()))
+    ...(order.workTypes?.length && order.type?.trim() && order.type !== order.workTypes.join(" · ") &&
+      !order.workTypes.some((type) => matchesWorkType(type, order.type.trim()))
       ? [["Tipo registrado anteriormente", order.type]]
       : []),
     ["Odometro", order.odometer ?? "-"],

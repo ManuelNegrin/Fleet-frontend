@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Link, useMatch } from "react-router-dom";
+import { Link, useMatch, useSearchParams } from "react-router-dom";
+import Modal from "react-bootstrap/Modal";
 import { toast } from "react-toastify";
 import { apiFetch } from "../../services/api";
 import { useAuth } from "../../context/useAuth";
@@ -70,11 +71,12 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   const [requestId] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const canLookUpTrips = Boolean(form.driverId && form.occurredAt);
-  const tripQuery = new URLSearchParams({ driverId: form.driverId, date: form.occurredAt });
-  const trips = useData(canLookUpTrips ? `${endpoint}/viajes?${tripQuery}` : null);
   const hasAllowance = form.kind !== "hours";
   const hasHours = form.kind === "hours" || form.kind === "allowance_hours";
+  const tripDate = hasAllowance ? form.occurredAt : form.tripDate;
+  const canLookUpTrips = Boolean(form.driverId && tripDate);
+  const tripQuery = new URLSearchParams({ driverId: form.driverId, date: tripDate });
+  const trips = useData(canLookUpTrips ? `${endpoint}/viajes?${tripQuery}` : null);
   const adjustment = form.kind === "trip_adjustment";
   const allTrips = trips.data || [];
   const selectedTrip = allTrips.find((trip) => trip.id === form.tripId);
@@ -99,6 +101,17 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
     setSelectedRoute(null);
     setForm((current) => ({ ...current, [name]: value, tripId: "" }));
   };
+  const changeKind = (kind) => {
+    setSelectedRoute(null);
+    setForm((current) => {
+      const nextTripDate = tripDate;
+      const occurredAt = kind === "hours"
+        ? current.hoursWorkedOn || current.occurredAt
+        : nextTripDate || current.occurredAt;
+      const hoursWorkedOn = current.kind === "hours" ? current.occurredAt : current.hoursWorkedOn;
+      return { ...current, kind, occurredAt, tripDate: nextTripDate, hoursWorkedOn };
+    });
+  };
   const chooseRoute = (value) => {
     setSelectedRoute(value);
     const matches = allTrips.filter((trip) => trip.routeKey === value);
@@ -115,7 +128,9 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         body: {
           ...form,
           tripId: form.tripId || null,
+          tripDate: form.tripId ? tripDate : undefined,
           hours: hasHours ? form.hours : undefined,
+          hoursWorkedOn: hasHours ? (hasAllowance ? form.hoursWorkedOn : form.occurredAt) : undefined,
           adjustmentAmount: adjustment ? form.adjustmentAmount : undefined,
           requestId,
         },
@@ -142,14 +157,20 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
             <option value={editing.driverId}>{editing.driver.fullName}</option>}
         </select>
       </Field>
-      <Field label="Fecha">
-        <input className="form-control" type="date" value={form.occurredAt} required onChange={(event) => changeTripFilter("occurredAt", event.target.value)} />
+      <Field label={hasAllowance ? "Fecha de carga" : "Fecha de las horas"}>
+        <input className="form-control" type="date" value={form.occurredAt} required onChange={(event) => {
+          if (hasAllowance) changeTripFilter("occurredAt", event.target.value);
+          else set("occurredAt", event.target.value);
+        }} />
       </Field>
       <Field label="Tipo de ingreso">
-        <select className="form-select" value={form.kind} onChange={(event) => set("kind", event.target.value)}>
+        <select className="form-select" value={form.kind} onChange={(event) => changeKind(event.target.value)}>
           {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </Field>
+      {!hasAllowance && <Field label="Fecha de carga del viaje (opcional)">
+        <input className="form-control" type="date" value={form.tripDate} onChange={(event) => changeTripFilter("tripDate", event.target.value)} />
+      </Field>}
       <Field label="Estado">
         <select className="form-select" value={form.status} onChange={(event) => set("status", event.target.value)}>
           {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -173,6 +194,9 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         {!canLookUpTrips && <span className="form-text">Seleccioná un chofer y una fecha de carga.</span>}
         {trips.data && !allTrips.length && <span className="form-text">No hay viajes de este chofer con esa fecha de carga.</span>}
       </Field>
+      {hasAllowance && hasHours && <Field label="Fecha de las horas">
+        <input className="form-control" type="date" value={form.hoursWorkedOn} required onChange={(event) => set("hoursWorkedOn", event.target.value)} />
+      </Field>}
       {hasHours && <Field label="Cantidad de horas">
         <input className="form-control" type="number" min="0.01" max="999.99" step="0.01" required
           value={form.hours} onChange={(event) => set("hours", event.target.value)} />
@@ -287,9 +311,13 @@ function RatesScreen({ rates, editable }) {
   </>;
 }
 
-const emptyForm = { driverId: "", occurredAt: "", kind: "allowance", tripId: "", hours: "", notes: "", adjustmentAmount: "", status: "pending" };
+const emptyForm = {
+  driverId: "", occurredAt: "", kind: "allowance", tripId: "", tripDate: "",
+  hours: "", hoursWorkedOn: "", notes: "", adjustmentAmount: "", status: "pending",
+};
 const toForm = (entry) => ({
   ...Object.fromEntries(Object.keys(emptyForm).map((key) => [key, entry[key] ?? ""])),
+  tripDate: entry.trip?.departureAt || "",
   adjustmentAmount: entry.kind === "trip_adjustment" ? entry.adjustmentAmount ?? entry.amount : "",
 });
 
@@ -328,8 +356,8 @@ function EntryFilters({ filters, setFilters, drivers }) {
 
 function EntrySummary({ entries }) {
   const totals = entries.reduce((sum, entry) => {
-    sum.hours += Math.round(Number(entry.hours) * 100);
-    sum[entry.status] += Math.round(Number(entry.amount) * 100);
+    sum.hours += Math.round(Number(entry.periodHours ?? entry.hours) * 100);
+    sum[entry.status] += Math.round(Number(entry.periodAmount ?? entry.amount) * 100);
     return sum;
   }, { hours: 0, pending: 0, approved: 0 });
   const metrics = [
@@ -351,18 +379,213 @@ function EntrySummary({ entries }) {
   </section>;
 }
 
+function TripReview({ month, driverId, editable }) {
+  const [status, setStatus] = useState("pending");
+  const [decision, setDecision] = useState(null);
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const trips = useData(month ? `${endpoint}/revision?month=${encodeURIComponent(month)}` : null);
+  const rows = (trips.data || []).filter((trip) => !driverId || trip.driverId === driverId).map((trip) => {
+    if (trip.entry) return { ...trip, review: trip.entry.status === "pending" ? "pending_entry" : "registered" };
+    if (trip.decision) return { ...trip, review: "waived" };
+    if (trip.status !== "completed") return { ...trip, review: "check_status" };
+    return { ...trip, review: trip.allowanceRate == null ? "missing_rate" : "unregistered" };
+  });
+  const missing = rows.filter((trip) => !trip.entry && !trip.decision);
+  const visible = status === "pending" ? rows.filter((trip) => !["registered", "waived"].includes(trip.review)) : rows;
+  const reviewLabels = {
+    registered: "Registrado · aprobado",
+    pending_entry: "Registrado · pendiente de aprobación",
+    missing_rate: "Sin tarifa",
+    unregistered: "Sin registrar",
+    check_status: "Revisar estado",
+    waived: "Sin viático",
+  };
+  const tripStatuses = { pending: "Pendiente", in_progress: "En curso", completed: "Completado", cancelled: "Cancelado" };
+  const save = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setSaveError("");
+    try {
+      await apiFetch(`${endpoint}/revision/${encodeURIComponent(decision.id)}`, {
+        method: "PUT", body: { action: decision.decision ? "reopen" : "waive", reason },
+      });
+      setDecision(null);
+      trips.refresh();
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const openDecision = (trip) => {
+    setReason("");
+    setSaveError("");
+    setDecision(trip);
+  };
+  return <>
+    <RecordListHeader title="Revisión de viajes" onRefresh={trips.refresh}>
+      <Link className="btn btn-outline-secondary" to={path}>Volver a Viáticos</Link>
+    </RecordListHeader>
+    <p>Mes {month || "sin seleccionar"}</p>
+    <div className="mb-3">
+      <Field label="Ver viajes" className="d-inline-block">
+        <select className="form-select" value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="pending">Pendientes de revisión</option><option value="all">Todos</option>
+        </select>
+      </Field>
+    </div>
+    <DataError error={trips.error} retry={trips.refresh} />
+    {trips.loading && <p role="status">Cargando viajes…</p>}
+    {trips.data && <>
+      <p className="text-muted">
+        {missing.length} sin resolver · {rows.filter((trip) => trip.entry).length} registrados · {rows.filter((trip) => trip.decision).length} sin viático
+      </p>
+      <div className="card shadow-sm table-responsive">
+        <table className="table align-middle mb-0">
+          <thead><tr><th>Viaje</th><th>Chofer</th><th>Estado del viaje</th><th>Revisión</th><th>Tarifa actual</th><th>Acciones</th></tr></thead>
+          <tbody>
+            {visible.map((trip) => <tr key={trip.id}>
+              <td><Link to={`/viajes/${trip.id}`}>{tripLabel(trip)}</Link></td>
+              <td>{trip.driver?.fullName || "—"}</td>
+              <td>{tripStatuses[trip.status] || trip.status}</td>
+              <td>{reviewLabels[trip.review]}{trip.decision &&
+                <small className="d-block text-muted">{trip.decision.reason} · {trip.decision.authorName}</small>}</td>
+              <td>{formatAmount(trip.allowanceRate)}</td>
+              <td>{editable && !trip.entry && <div className="d-flex flex-wrap gap-1">
+                {!trip.decision && (trip.allowanceRate != null
+                  ? <Link className="btn btn-sm btn-outline-primary" to={`${path}/nuevo?${new URLSearchParams({
+                    driverId: trip.driverId, date: trip.departureAt, tripId: trip.id,
+                  })}`}>Cargar viático</Link>
+                  : <Link className="btn btn-sm btn-outline-secondary" to={`${path}/tarifas`}>Ver tarifas</Link>)}
+                <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => openDecision(trip)}>
+                  {trip.decision ? "Reabrir revisión" : "Marcar sin viático"}
+                </button>
+              </div>}</td>
+            </tr>)}
+            {!visible.length && <tr><td colSpan={6} className="text-muted">No hay viajes que coincidan.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>}
+    {decision && <Modal show onHide={() => setDecision(null)} aria-labelledby="trip-review-dialog-title">
+      <Modal.Header closeButton closeLabel="Cerrar"><Modal.Title id="trip-review-dialog-title">
+        {decision.decision ? "Reabrir revisión" : "Marcar sin viático"}
+      </Modal.Title></Modal.Header>
+      <Modal.Body>
+        <p>{tripLabel(decision)}</p>
+        {saveError && <p className="text-danger" role="alert">{saveError}</p>}
+        <form onSubmit={save}>
+          {!decision.decision && <Field label="Motivo" className="d-block mb-3">
+            <textarea className="form-control" value={reason} maxLength={2000} required onChange={(event) => setReason(event.target.value)} />
+          </Field>}
+          <button className="btn btn-primary" disabled={saving || (!decision.decision && !reason.trim())}>
+            {saving ? "Guardando…" : decision.decision ? "Reabrir" : "Confirmar"}
+          </button>
+        </form>
+      </Modal.Body>
+    </Modal>}
+  </>;
+}
+
+function EntryDetail({ id, editable, onClose, onCorrected }) {
+  const entry = useData(`${endpoint}/${encodeURIComponent(id)}`);
+  const [form, setForm] = useState({ amount: "", reason: "" });
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const row = entry.previous;
+  const history = row?.corrections || [];
+  const corrected = (Math.round(Number(row?.amount) * 100) + history.reduce((sum, item) => sum + Math.round(Number(item.amount) * 100), 0)) / 100;
+  const time = new Intl.DateTimeFormat("es-UY", { dateStyle: "short", timeStyle: "short", timeZone: "America/Montevideo" });
+  const submit = async (event) => {
+    event.preventDefault();
+    setSaving(true);
+    setSaveError("");
+    try {
+      await apiFetch(`${endpoint}/${encodeURIComponent(id)}/correcciones`, { method: "POST", body: { ...form, requestId } });
+      setRequestId(crypto.randomUUID());
+      setForm({ amount: "", reason: "" });
+      entry.refresh();
+      onCorrected();
+      toast.success("Corrección registrada.");
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <Modal show onHide={onClose} size="lg" centered aria-labelledby="entry-detail-title">
+    <Modal.Header closeButton closeLabel="Cerrar"><Modal.Title id="entry-detail-title">Entrada aprobada</Modal.Title></Modal.Header>
+    <Modal.Body>
+      <DataError error={entry.error} retry={entry.refresh} />
+      {entry.loading && <p role="status">Cargando detalle…</p>}
+      {row && <>
+        <p><strong>{row.driver?.fullName}</strong> · {types[row.kind]} · {formatDate(row.occurredAt)}</p>
+        {row.trip && <p>{tripLabel(row.trip)}</p>}
+        {row.hoursWorkedOn && <p>Fecha de las horas {formatDate(row.hoursWorkedOn)} · {duration.format(row.hours)} h</p>}
+        <dl className="row mb-3">
+          <dt className="col-7">Importe original</dt><dd className="col-5">{formatAmount(row.amount)}</dd>
+          <dt className="col-7">Total con correcciones</dt><dd className="col-5">{formatAmount(corrected)}</dd>
+        </dl>
+        <h3 className="h6">Historial de correcciones</h3>
+        {history.length > 0 ? <div className="table-responsive"><table className="table table-sm">
+          <thead><tr><th>Fecha</th><th>Autor</th><th>Motivo</th><th>Diferencia</th></tr></thead>
+          <tbody>{history.map((item) => <tr key={item.id}>
+            <td>{time.format(new Date(item.createdAt))}</td><td>{item.authorName}</td>
+            <td className="text-break">{item.reason}</td><td>{formatAmount(item.amount)}</td>
+          </tr>)}</tbody>
+        </table></div> : <p className="text-muted">Todavía no hay correcciones.</p>}
+        {editable && row.status === "approved" && <form onSubmit={submit}>
+          {saveError && <p className="text-danger" role="alert">{saveError}</p>}
+          <fieldset className="row g-3" disabled={saving || entry.loading}>
+            <Field label="Diferencia ($)">
+              <input className="form-control" type="number" min="-99999999.99" max="99999999.99" step="0.01" required
+                value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} />
+              <span className="form-text">Usá un valor negativo para descontar del importe.</span>
+            </Field>
+            <Field label="Motivo" className="col-12">
+              <textarea className="form-control" rows="2" required maxLength={2000}
+                value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} />
+            </Field>
+            <div className="col-12"><button className="btn btn-primary" disabled={!Number(form.amount) || !form.reason.trim()}>
+              {saving ? "Guardando…" : "Registrar corrección"}
+            </button></div>
+          </fieldset>
+        </form>}
+      </>}
+    </Modal.Body>
+  </Modal>;
+}
+
 export default function DriverEntriesPage() {
   const { canWrite } = useAuth();
   const editable = canWrite("driver_entries.manage");
-  const editor = useRecordEditor(path, endpoint, { canCreate: editable, canUpdate: editable, emptyForm, toForm });
+  const [params] = useSearchParams();
+  const createScreen = useMatch(`${path}/nuevo`);
+  const prefill = createScreen && params.get("tripId") && params.get("driverId") && params.get("date");
+  const editor = useRecordEditor(path, endpoint, {
+    canCreate: editable,
+    canUpdate: editable,
+    emptyForm: prefill ? {
+      ...emptyForm, driverId: params.get("driverId"), occurredAt: params.get("date"), tripId: params.get("tripId"),
+    } : emptyForm,
+    toForm,
+  });
   const ratesScreen = useMatch(`${path}/tarifas`);
+  const reviewScreen = useMatch(`${path}/revision`);
+  const [detailId, setDetailId] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState("");
   const [filters, setFilters] = useState(defaultFilters);
   const { month } = filters;
-  const entries = useData(!editor.isForm && !ratesScreen && month ? `${endpoint}?month=${month}` : null);
+  const entries = useData(!editor.isForm && !ratesScreen && !reviewScreen && month ? `${endpoint}?month=${month}` : null);
   const rates = useData((editor.isForm && editor.allowed) || ratesScreen ? `${endpoint}/tarifas` : null);
   const drivers = useData(editor.isForm && editor.allowed ? "/api/choferes" : null);
 
   if (ratesScreen) return <RatesScreen rates={rates} editable={editable} />;
+  if (reviewScreen) return <TripReview month={params.get("month") || month} driverId={params.get("driverId")} editable={editable} />;
   if (editor.isForm) return <RecordFormScreen editor={editor} createTitle="Nueva Entrada" editTitle="Editar entrada">
     <DataError error={drivers.error} retry={drivers.refresh} />
     <DataError error={rates.error} retry={rates.refresh} />
@@ -386,14 +609,41 @@ export default function DriverEntriesPage() {
     && (!filters.kind || entry.kind === filters.kind)
     && (!filters.status || entry.status === filters.status)
   );
+  const downloadClose = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const query = new URLSearchParams({ month });
+      if (filters.driverId) query.set("driverId", filters.driverId);
+      const file = await apiFetch(`${endpoint}/cierre?${query}`, {
+        responseType: "blob",
+        headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+      });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `viaticos-cierre-${month}.xlsx`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setDownloadError(error.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
   return <>
     <RecordListHeader title="Viáticos" createLabel="Nueva Entrada" canCreate={editable} onCreate={() => editor.open()} onRefresh={entries.refresh}>
       <Link className="btn btn-outline-primary" to={`${path}/tarifas`}>Tarifas</Link>
+      {month && <Link className="btn btn-outline-primary" to={`${path}/revision?${new URLSearchParams({ month, driverId: filters.driverId })}`}>Revisar viajes</Link>}
+      <button type="button" className="btn btn-outline-primary" disabled={!month || downloading} onClick={downloadClose}>
+        {downloading ? "Preparando Excel…" : "Descargar cierre aprobado"}
+      </button>
     </RecordListHeader>
     <EntryFilters filters={filters} drivers={driverOptions} setFilters={(next) => {
       setFilters(next.month === month ? next : { ...next, driverId: "" });
     }} />
     {!month && <p className="text-muted">Seleccioná un mes para ver las entradas.</p>}
+    {downloadError && <p className="text-danger" role="alert">{downloadError}</p>}
     <DataError error={entries.error} retry={entries.refresh} />
     {entries.loading && <p role="status">Cargando registros…</p>}
     {entries.data && <>
@@ -403,15 +653,25 @@ export default function DriverEntriesPage() {
         <thead><tr><th>Fecha</th><th>Chofer</th><th>Tipo de ingreso</th><th>Viaje</th><th>Horas</th><th>Importe</th><th>Estado</th><th>Observaciones</th><th>Acciones</th></tr></thead>
         <tbody>
           {filteredEntries.map((entry) => <tr key={entry.id}>
-            <td>{formatDate(entry.occurredAt)}</td><td>{entry.driver?.fullName}</td><td>{types[entry.kind]}</td>
-            <td>{entry.trip ? tripLabel(entry.trip) : "—"}</td><td>{entry.hours ?? "—"}</td>
-            <td>{formatAmount(entry.amount)}</td><td>{statuses[entry.status]}</td><td>{entry.notes || "—"}</td>
-            <td>{editable && entry.status === "pending" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => editor.open(entry.id)}>Editar</button>}</td>
+            <td>{formatDate(entry.occurredAt)}{entry.hoursWorkedOn && entry.hoursWorkedOn !== entry.occurredAt &&
+              <small className="d-block text-muted">Horas {formatDate(entry.hoursWorkedOn)}</small>}</td>
+            <td>{entry.driver?.fullName}</td><td>{types[entry.kind]}</td>
+            <td>{entry.trip ? tripLabel(entry.trip) : "—"}</td><td>{entry.hours != null ? entry.periodHours ?? entry.hours : "—"}</td>
+            <td>{formatAmount(entry.periodAmount ?? entry.amount)}{entry.correctionCount > 0 &&
+              <small className="d-block text-muted">{entry.correctionCount} {entry.correctionCount === 1 ? "corrección" : "correcciones"}</small>}</td>
+            <td>{statuses[entry.status]}</td><td>{entry.notes || "—"}</td>
+            <td className="text-nowrap">
+              {editable && entry.status === "pending" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => editor.open(entry.id)}>Editar</button>}
+              {entry.status === "approved" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setDetailId(entry.id)}>
+                {editable ? "Ver o corregir" : "Ver detalle"}
+              </button>}
+            </td>
           </tr>)}
           {!filteredEntries.length && <tr><td colSpan={9} className="text-muted">No hay entradas que coincidan con los filtros.</td></tr>}
         </tbody>
       </table>
       </div>
     </>}
+    {detailId && <EntryDetail id={detailId} editable={editable} onClose={() => setDetailId("")} onCorrected={entries.refresh} />}
   </>;
 }

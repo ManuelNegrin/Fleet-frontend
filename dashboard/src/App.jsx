@@ -62,7 +62,10 @@ export default function App() {
               {/* The module renders the selected screen and keeps its list state. */}
               <Route path="nuevo" element={null} />
               <Route path=":recordId/editar" element={null} />
-              {path === "viaticos" && <Route path="tarifas" element={null} />}
+              {path === "viaticos" && <>
+                <Route path="tarifas" element={null} />
+                <Route path="revision" element={null} />
+              </>}
             </Route>
             {Detail && <Route path={`${path}/:id`} element={<Detail />} />}
           </Route>

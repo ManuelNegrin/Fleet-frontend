@@ -70,11 +70,13 @@ test("en celular se pueden guardar varios tipos en una sola orden y volver a edi
     if (path === "/api/vehiculos") return route.fulfill({ json: [trailer] });
     if (path === "/api/ordenes-taller/tipos") return route.fulfill({ json: ["Frenos", "Service", "Suspensión"] });
     if (path === "/api/ordenes-taller" && request.method() === "POST") {
-      orders.push({ ...request.postDataJSON(), id: "order-1", vehicle: trailer });
+      const fields = request.postDataJSON();
+      orders.push({ ...fields, type: fields.workTypes.join(" · "), id: "order-1", vehicle: trailer });
       return route.fulfill({ status: 201, json: orders[0] });
     }
     if (path === "/api/ordenes-taller/order-1" && request.method() === "PUT") {
-      Object.assign(orders[0], request.postDataJSON());
+      const fields = request.postDataJSON();
+      Object.assign(orders[0], fields, { type: fields.workTypes.join(" · ") });
       return route.fulfill({ json: orders[0] });
     }
     if (path === "/api/ordenes-taller/order-1") return route.fulfill({ json: orders[0] });
@@ -96,6 +98,7 @@ test("en celular se pueden guardar varios tipos en una sola orden y volver a edi
   expect(orders[0].workTypes).toEqual(["Frenos", "Service"]);
 
   await table.getByRole("button", { name: "Editar" }).click();
+  await expect(page.getByText("Tipo registrado anteriormente", { exact: false })).toHaveCount(0);
   await page.getByText("2 tipos seleccionados").click();
   await expect(page.getByRole("checkbox", { name: "Frenos" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Service" })).toBeChecked();
@@ -105,5 +108,6 @@ test("en celular se pueden guardar varios tipos en una sola orden y volver a edi
   await expect(table.getByRole("cell", { name: "Frenos · Suspensión" })).toBeVisible();
   expect(orders).toHaveLength(1);
   await table.getByRole("button", { name: "Detalle" }).click();
-  await expect(page.getByText("Frenos · Suspensión", { exact: true })).toBeVisible();
+  await expect(page.getByText("Frenos · Suspensión", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Tipo registrado anteriormente", { exact: false })).toHaveCount(0);
 });
