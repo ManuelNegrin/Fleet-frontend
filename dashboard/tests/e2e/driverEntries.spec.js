@@ -66,7 +66,7 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
     }
     if (path === "/api/viaticos" && request.method() === "POST") {
       const input = request.postDataJSON();
-      expect(input).toMatchObject({ driverId: driver.id, tripId: trip.id, kind: "trip_adjustment", adjustmentAmount: "-30.25", status: "pending" });
+      expect(input).toMatchObject({ driverId: driver.id, tripId: trip.id, kind: "trip_adjustment", adjustmentAmount: "-30.25", status: "approved" });
       expect(input).not.toHaveProperty("amount");
       expect(input).not.toHaveProperty("hours");
       const saved = { ...input, id: "entry", driver, trip, amount: "1670.25" };
@@ -126,21 +126,14 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
   await adjustment.fill("-30.25");
   await expect(total).toHaveValue("$ 1.670,25");
   await page.getByRole("textbox", { name: /Observaciones/ }).fill("Corrección de prueba");
-  await page.getByRole("button", { name: "Guardar registro" }).click();
+  await expect(page.getByRole("button", { name: "Guardar pendiente" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Guardar entrada" }).click();
   await expect(page.getByRole("heading", { name: "Viáticos" })).toBeVisible();
   await expect(page.getByRole("cell", { name: "$ 1.670,25" })).toBeVisible();
   const summary = page.getByRole("region", { name: "Resumen" });
   await expect(summary.getByText("$ 1.670,25")).toBeVisible();
-  await page.getByRole("combobox", { name: "Estado" }).selectOption("approved");
-  await expect(page.getByText("No hay entradas que coincidan con los filtros.")).toBeVisible();
-  await expect(summary.getByText("$ 0,00", { exact: true })).toHaveCount(2);
-  await page.getByRole("combobox", { name: "Estado" }).selectOption("");
-  await expect(page.getByRole("cell", { name: "$ 1.670,25" })).toBeVisible();
-
-  entries[0].status = "approved";
-  await page.getByRole("button", { name: "Actualizar" }).click();
   await page.getByRole("button", { name: "Ver o corregir" }).click();
-  const detail = page.getByRole("dialog", { name: "Entrada aprobada" });
+  const detail = page.getByRole("dialog", { name: "Detalle de la entrada" });
   await detail.getByRole("spinbutton", { name: /^Diferencia/ }).fill("-10");
   await detail.getByRole("textbox", { name: "Motivo" }).fill("Diferencia verificada");
   await detail.getByRole("button", { name: "Registrar corrección" }).click();
@@ -150,12 +143,12 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
   await expect(summary.getByText("$ 1.660,25")).toBeVisible();
 
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Descargar cierre aprobado" }).click();
+  await page.getByRole("button", { name: "Descargar cierre" }).click();
   expect((await download).suggestedFilename()).toBe("viaticos-cierre-2026-12.xlsx");
 
   await page.getByRole("link", { name: "Revisar viajes" }).click();
-  await expect(page.getByRole("cell", { name: "Sin registrar" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Revisar estado" })).toHaveCount(2);
+  await expect(page.getByRole("cell", { name: "Sin registrar" })).toHaveCount(3);
+  await expect(page.getByRole("cell", { name: "Cancelado", exact: true })).toHaveCount(2);
   const cancelled = page.getByRole("row").filter({ hasText: "OTRA FECHA" });
   await cancelled.getByRole("button", { name: "Marcar sin viático" }).click();
   const reviewDialog = page.getByRole("dialog", { name: "Marcar sin viático" });
@@ -180,4 +173,49 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
   await page.getByRole("button", { name: "Guardar viático" }).click();
   await expect(page.getByRole("cell", { name: "$ 1.850,00" })).toBeVisible();
   await expect(page.getByRole("spinbutton", { name: "Valor de la hora extra ($)" })).toHaveValue("350");
+});
+
+test("los filtros conservan mes y chofer y el cierre respeta el tipo seleccionado", async ({ page }) => {
+  const user = {
+    fullName: "Administración", driverEntriesEnabled: true,
+    permissions: ["driver_entries.manage", "drivers.read"],
+  };
+  const a = { id: "a", fullName: "Chofer A" };
+  const b = { id: "b", fullName: "Chofer B" };
+  const entries = [
+    { id: "dec-a", occurredAt: "2026-12-12", driverId: a.id, driver: a, kind: "allowance", status: "approved", amount: 400 },
+    { id: "dec-b", occurredAt: "2026-12-12", driverId: b.id, driver: b, kind: "hours", status: "pending", amount: 500 },
+    { id: "nov-b", occurredAt: "2026-11-12", driverId: b.id, driver: b, kind: "allowance_hours", status: "approved", amount: 600 },
+  ];
+  await page.addInitScript((value) => localStorage.setItem("fermil.session", JSON.stringify({ token: "fake", user: value })), user);
+  await page.route("**/api/**", async (route) => {
+    const { pathname, searchParams } = new URL(route.request().url());
+    if (pathname === "/api/auth/me") return route.fulfill({ json: user });
+    if (pathname === "/api/choferes") return route.fulfill({ json: [a, b] });
+    if (pathname === "/api/viaticos/cierre") {
+      expect(Object.fromEntries(searchParams)).toEqual({ month: "2026-12", driverId: a.id, kind: "allowance" });
+      return route.fulfill({ contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body: "Excel de prueba" });
+    }
+    return route.fulfill({ json: entries.filter((entry) => entry.occurredAt.startsWith(searchParams.get("month"))) });
+  });
+  await page.goto("/viaticos");
+  const month = page.getByLabel("Mes", { exact: true });
+  const driver = page.getByRole("combobox", { name: "Chofer" });
+  const kind = page.getByRole("combobox", { name: "Tipo de ingreso" });
+  const summary = page.getByRole("region", { name: "Resumen" });
+  const close = page.getByRole("button", { name: "Descargar cierre" });
+  await month.fill("2026-12");
+  await driver.selectOption(a.id);
+  await kind.selectOption("allowance");
+  await expect(summary.getByText("$ 400,00")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Chofer B" })).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await close.click();
+  expect((await download).suggestedFilename()).toBe("viaticos-cierre-2026-12.xlsx");
+  await month.fill("2026-11");
+  await expect(driver).toHaveValue(a.id);
+  await expect(page.getByText("No hay entradas que coincidan con los filtros.")).toBeVisible();
+  await page.getByRole("button", { name: "Limpiar filtros" }).click();
+  await expect(month).toHaveValue("2026-11");
+  await expect(page.getByRole("cell", { name: "Chofer B" })).toBeVisible();
 });

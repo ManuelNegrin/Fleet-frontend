@@ -45,7 +45,7 @@ test("el menú de escritorio agrupa módulos y deja Reportes en Resumen", async 
   await expect(nav.getByRole("link", { name: "Órdenes de taller" })).toHaveAttribute("aria-current", "page");
 });
 
-test("el menú móvil deshabilita Viáticos fuera de Demo y se cierra al elegir una página", async ({ page }) => {
+test("el menú móvil deshabilita Viáticos fuera del piloto y se cierra al elegir una página", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockSession(page, ["Logistics"], ["dashboard.read", "drivers.read", "work_orders.read", "driver_entries.manage"]);
   await page.goto("/");

@@ -12,7 +12,7 @@ const menu = [
     label: "Personal",
     children: [
       { to: "/choferes", label: "Choferes", permission: "drivers.read" },
-      { to: "/viaticos", label: "Viáticos", permission: "driver_entries.manage", demoOnly: true },
+      { to: "/viaticos", label: "Viáticos", permission: "driver_entries.manage", pilot: true },
     ],
   },
   {
@@ -73,7 +73,7 @@ function Navigation({ onSelect }) {
     .map((item) => item.children ? {
       ...item,
       children: item.children.flatMap((child) => {
-        if (child.demoOnly && user?.driverEntriesEnabled !== true) return [{ label: child.label }];
+        if (child.pilot && user?.driverEntriesEnabled !== true) return [{ label: child.label }];
         return hasPermission(child.permission) ? [child] : [];
       }),
     } : item)

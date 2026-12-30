@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useMatch, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useMatch, useSearchParams } from "react-router-dom";
 import Modal from "react-bootstrap/Modal";
 import { toast } from "react-toastify";
 import { apiFetch } from "../../services/api";
@@ -15,7 +15,6 @@ const types = {
   allowance_hours: "Viático + horas",
   trip_adjustment: "Ajuste de viaje",
 };
-const statuses = { pending: "Pendiente", approved: "Aprobado" };
 const money = new Intl.NumberFormat("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const duration = new Intl.NumberFormat("es-UY", { maximumFractionDigits: 2 });
 const formatAmount = (value) => value == null ? "—" : `$ ${money.format(value)}`;
@@ -66,7 +65,7 @@ function DataError({ error, retry }) {
 }
 
 function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved }) {
-  const { form, setForm, editing } = editor;
+  const { form, setForm } = editor;
   const [selectedRoute, setSelectedRoute] = useState(null);
   const [requestId] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
@@ -83,9 +82,8 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   const route = selectedRoute ?? selectedTrip?.routeKey ?? "";
   const routes = new Map(allTrips.map((trip) => [trip.routeKey, routeLabel(trip)]));
   const matchingTrips = allTrips.filter((trip) => !route || trip.routeKey === route);
-  const allowanceRate = editing?.tripId === form.tripId
-    ? editing?.allowanceAmount ?? selectedTrip?.allowanceRate : selectedTrip?.allowanceRate;
-  const hourlyRate = editing?.hourlyRate ?? rates.hourlyRate;
+  const allowanceRate = selectedTrip?.allowanceRate;
+  const hourlyRate = rates.hourlyRate;
   const missingAllowance = hasAllowance && selectedTrip && allowanceRate == null;
   const missingHourly = hasHours && hourlyRate == null;
   const adjustmentValue = adjustment ? Number(form.adjustmentAmount) : 0;
@@ -123,10 +121,11 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
     setError("");
     setSaving(true);
     try {
-      await apiFetch(editing ? `${endpoint}/${editing.id}` : endpoint, {
-        method: editing ? "PUT" : "POST",
+      await apiFetch(endpoint, {
+        method: "POST",
         body: {
           ...form,
+          status: "approved",
           tripId: form.tripId || null,
           tripDate: form.tripId ? tripDate : undefined,
           hours: hasHours ? form.hours : undefined,
@@ -135,7 +134,7 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
           requestId,
         },
       });
-      toast.success(editing ? "Registro actualizado." : "Registro guardado.");
+      toast.success("Entrada registrada.");
       onSaved(form.occurredAt.slice(0, 7));
       editor.close();
     } catch (value) {
@@ -153,8 +152,6 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         <select className="form-select" value={form.driverId} required onChange={(event) => changeTripFilter("driverId", event.target.value)}>
           <option value="">Seleccionar chofer</option>
           {drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.fullName}</option>)}
-          {editing?.driver && !drivers.some((driver) => driver.id === editing.driverId) &&
-            <option value={editing.driverId}>{editing.driver.fullName}</option>}
         </select>
       </Field>
       <Field label={hasAllowance ? "Fecha de carga" : "Fecha de las horas"}>
@@ -171,11 +168,6 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
       {!hasAllowance && <Field label="Fecha de carga del viaje (opcional)">
         <input className="form-control" type="date" value={form.tripDate} onChange={(event) => changeTripFilter("tripDate", event.target.value)} />
       </Field>}
-      <Field label="Estado">
-        <select className="form-select" value={form.status} onChange={(event) => set("status", event.target.value)}>
-          {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </Field>
       <Field label="Origen y destino">
         <select className="form-select" value={route} disabled={!canLookUpTrips || trips.loading} onChange={(event) => chooseRoute(event.target.value)}>
           <option value="">Todas las rutas</option>
@@ -187,8 +179,6 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         <select className="form-select" value={form.tripId} required={form.kind !== "hours"}
           disabled={!canLookUpTrips || trips.loading} onChange={(event) => set("tripId", event.target.value)}>
           <option value="">{trips.loading ? "Cargando viajes…" : "Seleccionar viaje"}</option>
-          {trips.data && form.tripId && !selectedTrip &&
-            <option value={form.tripId} disabled>Viaje anterior fuera de la fecha seleccionada</option>}
           {matchingTrips.map((trip) => <option key={trip.id} value={trip.id}>{tripLabel(trip)}</option>)}
         </select>
         {!canLookUpTrips && <span className="form-text">Seleccioná un chofer y una fecha de carga.</span>}
@@ -226,9 +216,9 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         <textarea className="form-control" rows="3" maxLength={2000} required={adjustment}
           value={form.notes} onChange={(event) => set("notes", event.target.value)} />
       </Field>
-      <div className="col-12 d-flex gap-2">
-        <button className="btn btn-primary" disabled={ratesLoading || !calculationReady || ((hasAllowance || form.tripId) && !selectedTrip)}>
-          {saving ? "Guardando…" : "Guardar registro"}
+      <div className="col-12 d-flex flex-wrap gap-2">
+        <button type="submit" className="btn btn-primary" disabled={ratesLoading || !calculationReady || ((hasAllowance || form.tripId) && !selectedTrip)}>
+          {saving ? "Guardando…" : "Guardar entrada"}
         </button>
         <button type="button" className="btn btn-outline-secondary" onClick={editor.close}>Volver al listado</button>
       </div>
@@ -313,15 +303,10 @@ function RatesScreen({ rates, editable }) {
 
 const emptyForm = {
   driverId: "", occurredAt: "", kind: "allowance", tripId: "", tripDate: "",
-  hours: "", hoursWorkedOn: "", notes: "", adjustmentAmount: "", status: "pending",
+  hours: "", hoursWorkedOn: "", notes: "", adjustmentAmount: "",
 };
-const toForm = (entry) => ({
-  ...Object.fromEntries(Object.keys(emptyForm).map((key) => [key, entry[key] ?? ""])),
-  tripDate: entry.trip?.departureAt || "",
-  adjustmentAmount: entry.kind === "trip_adjustment" ? entry.adjustmentAmount ?? entry.amount : "",
-});
-
-const defaultFilters = () => ({ month: today().slice(0, 7), driverId: "", kind: "", status: "" });
+const emptyListFilters = { driverId: "", kind: "" };
+const defaultFilters = () => ({ month: today().slice(0, 7), ...emptyListFilters });
 
 function EntryFilters({ filters, setFilters, drivers }) {
   const change = (name) => (event) => setFilters({ ...filters, [name]: event.target.value });
@@ -342,29 +327,22 @@ function EntryFilters({ filters, setFilters, drivers }) {
           {Object.entries(types).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
         </select>
       </Field>
-      <Field label="Estado" className="col-12 col-sm-6 col-xl-3">
-        <select className="form-select" value={filters.status} onChange={change("status")}>
-          <option value="">Todos los estados</option>
-          {Object.entries(statuses).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
-        </select>
-      </Field>
     </div>
     <button className="btn btn-sm btn-outline-secondary mt-3 align-self-start" type="button"
-      onClick={() => setFilters(defaultFilters())}>Limpiar filtros</button>
+      onClick={() => setFilters({ ...emptyListFilters, month: filters.month })}>Limpiar filtros</button>
   </RecordFilters>;
 }
 
 function EntrySummary({ entries }) {
   const totals = entries.reduce((sum, entry) => {
-    sum.hours += Math.round(Number(entry.periodHours ?? entry.hours) * 100);
-    sum[entry.status] += Math.round(Number(entry.periodAmount ?? entry.amount) * 100);
+    sum.hours += Math.round(Number(entry.periodHours ?? entry.hours ?? 0) * 100);
+    sum.amount += Math.round(Number(entry.periodAmount ?? entry.amount) * 100);
     return sum;
-  }, { hours: 0, pending: 0, approved: 0 });
+  }, { hours: 0, amount: 0 });
   const metrics = [
     ["Entradas", entries.length],
     ["Horas registradas", duration.format(totals.hours / 100)],
-    ["Importe pendiente", formatAmount(totals.pending / 100)],
-    ["Importe aprobado", formatAmount(totals.approved / 100)],
+    ["Importe total", formatAmount(totals.amount / 100)],
   ];
   return <section className="mb-3" aria-labelledby="viaticos-summary">
     <h2 id="viaticos-summary" className="h5 mb-3">Resumen</h2>
@@ -380,28 +358,15 @@ function EntrySummary({ entries }) {
 }
 
 function TripReview({ month, driverId, editable }) {
-  const [status, setStatus] = useState("pending");
+  const [status, setStatus] = useState("unresolved");
   const [decision, setDecision] = useState(null);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const trips = useData(month ? `${endpoint}/revision?month=${encodeURIComponent(month)}` : null);
-  const rows = (trips.data || []).filter((trip) => !driverId || trip.driverId === driverId).map((trip) => {
-    if (trip.entry) return { ...trip, review: trip.entry.status === "pending" ? "pending_entry" : "registered" };
-    if (trip.decision) return { ...trip, review: "waived" };
-    if (trip.status !== "completed") return { ...trip, review: "check_status" };
-    return { ...trip, review: trip.allowanceRate == null ? "missing_rate" : "unregistered" };
-  });
+  const rows = (trips.data || []).filter((trip) => !driverId || trip.driverId === driverId);
   const missing = rows.filter((trip) => !trip.entry && !trip.decision);
-  const visible = status === "pending" ? rows.filter((trip) => !["registered", "waived"].includes(trip.review)) : rows;
-  const reviewLabels = {
-    registered: "Registrado · aprobado",
-    pending_entry: "Registrado · pendiente de aprobación",
-    missing_rate: "Sin tarifa",
-    unregistered: "Sin registrar",
-    check_status: "Revisar estado",
-    waived: "Sin viático",
-  };
+  const visible = status === "unresolved" ? missing : rows;
   const tripStatuses = { pending: "Pendiente", in_progress: "En curso", completed: "Completado", cancelled: "Cancelado" };
   const save = async (event) => {
     event.preventDefault();
@@ -432,7 +397,7 @@ function TripReview({ month, driverId, editable }) {
     <div className="mb-3">
       <Field label="Ver viajes" className="d-inline-block">
         <select className="form-select" value={status} onChange={(event) => setStatus(event.target.value)}>
-          <option value="pending">Pendientes de revisión</option><option value="all">Todos</option>
+          <option value="unresolved">Sin registrar</option><option value="all">Todos</option>
         </select>
       </Field>
     </div>
@@ -440,7 +405,7 @@ function TripReview({ month, driverId, editable }) {
     {trips.loading && <p role="status">Cargando viajes…</p>}
     {trips.data && <>
       <p className="text-muted">
-        {missing.length} sin resolver · {rows.filter((trip) => trip.entry).length} registrados · {rows.filter((trip) => trip.decision).length} sin viático
+        {missing.length} sin registrar · {rows.filter((trip) => trip.entry).length} registrados · {rows.filter((trip) => trip.decision).length} sin viático
       </p>
       <div className="card shadow-sm table-responsive">
         <table className="table align-middle mb-0">
@@ -450,9 +415,9 @@ function TripReview({ month, driverId, editable }) {
               <td><Link to={`/viajes/${trip.id}`}>{tripLabel(trip)}</Link></td>
               <td>{trip.driver?.fullName || "—"}</td>
               <td>{tripStatuses[trip.status] || trip.status}</td>
-              <td>{reviewLabels[trip.review]}{trip.decision &&
+              <td>{trip.entry ? "Registrado" : trip.decision ? "Sin viático" : "Sin registrar"}{trip.decision &&
                 <small className="d-block text-muted">{trip.decision.reason} · {trip.decision.authorName}</small>}</td>
-              <td>{formatAmount(trip.allowanceRate)}</td>
+              <td>{trip.allowanceRate == null ? "Sin tarifa" : formatAmount(trip.allowanceRate)}</td>
               <td>{editable && !trip.entry && <div className="d-flex flex-wrap gap-1">
                 {!trip.decision && (trip.allowanceRate != null
                   ? <Link className="btn btn-sm btn-outline-primary" to={`${path}/nuevo?${new URLSearchParams({
@@ -517,7 +482,7 @@ function EntryDetail({ id, editable, onClose, onCorrected }) {
     }
   };
   return <Modal show onHide={onClose} size="lg" centered aria-labelledby="entry-detail-title">
-    <Modal.Header closeButton closeLabel="Cerrar"><Modal.Title id="entry-detail-title">Entrada aprobada</Modal.Title></Modal.Header>
+    <Modal.Header closeButton closeLabel="Cerrar"><Modal.Title id="entry-detail-title">Detalle de la entrada</Modal.Title></Modal.Header>
     <Modal.Body>
       <DataError error={entry.error} retry={entry.refresh} />
       {entry.loading && <p role="status">Cargando detalle…</p>}
@@ -537,7 +502,7 @@ function EntryDetail({ id, editable, onClose, onCorrected }) {
             <td className="text-break">{item.reason}</td><td>{formatAmount(item.amount)}</td>
           </tr>)}</tbody>
         </table></div> : <p className="text-muted">Todavía no hay correcciones.</p>}
-        {editable && row.status === "approved" && <form onSubmit={submit}>
+        {editable && <form onSubmit={submit}>
           {saveError && <p className="text-danger" role="alert">{saveError}</p>}
           <fieldset className="row g-3" disabled={saving || entry.loading}>
             <Field label="Diferencia ($)">
@@ -567,11 +532,10 @@ export default function DriverEntriesPage() {
   const prefill = createScreen && params.get("tripId") && params.get("driverId") && params.get("date");
   const editor = useRecordEditor(path, endpoint, {
     canCreate: editable,
-    canUpdate: editable,
+    canUpdate: false,
     emptyForm: prefill ? {
       ...emptyForm, driverId: params.get("driverId"), occurredAt: params.get("date"), tripId: params.get("tripId"),
     } : emptyForm,
-    toForm,
   });
   const ratesScreen = useMatch(`${path}/tarifas`);
   const reviewScreen = useMatch(`${path}/revision`);
@@ -582,32 +546,34 @@ export default function DriverEntriesPage() {
   const { month } = filters;
   const entries = useData(!editor.isForm && !ratesScreen && !reviewScreen && month ? `${endpoint}?month=${month}` : null);
   const rates = useData((editor.isForm && editor.allowed) || ratesScreen ? `${endpoint}/tarifas` : null);
-  const drivers = useData(editor.isForm && editor.allowed ? "/api/choferes" : null);
+  const needsDrivers = (editor.isForm && editor.allowed) || (!editor.isForm && !ratesScreen && !reviewScreen);
+  const drivers = useData(needsDrivers ? "/api/choferes" : null);
 
   if (ratesScreen) return <RatesScreen rates={rates} editable={editable} />;
   if (reviewScreen) return <TripReview month={params.get("month") || month} driverId={params.get("driverId")} editable={editable} />;
-  if (editor.isForm) return <RecordFormScreen editor={editor} createTitle="Nueva Entrada" editTitle="Editar entrada">
+  if (editor.recordId) return <Navigate to={path} replace />;
+  if (editor.isForm) return <RecordFormScreen editor={editor} createTitle="Nueva Entrada">
     <DataError error={drivers.error} retry={drivers.refresh} />
     <DataError error={rates.error} retry={rates.refresh} />
     {(drivers.loading || rates.loading) && <p role="status">Cargando datos del formulario…</p>}
-    {editor.editing?.status === "approved" ? <>
-      <div className="alert alert-info">El registro ya está aprobado.</div>
-      <button className="btn btn-outline-secondary" type="button" onClick={editor.close}>Volver al listado</button>
-    </> : drivers.data && rates.previous && <EntryForm key={editor.key} editor={editor} drivers={drivers.data} rates={rates.previous}
+    {drivers.data && rates.previous && <EntryForm key={editor.key} editor={editor} drivers={drivers.data} rates={rates.previous}
         ratesLoading={rates.loading} refreshRates={rates.refresh}
         onSaved={(savedMonth) => {
-          setFilters((current) => current.month === savedMonth ? current : { ...current, month: savedMonth, driverId: "" });
+          setFilters((current) => ({ ...current, month: savedMonth }));
           entries.refresh();
         }} />}
   </RecordFormScreen>;
 
   const rows = entries.data || [];
-  const driverOptions = [...new Map(rows.map((entry) => [entry.driverId, entry.driver?.fullName || "Chofer sin nombre"]))]
-    .sort((a, b) => a[1].localeCompare(b[1], "es"));
+  const driverNames = new Map((drivers.data || []).map((driver) => [driver.id, driver.fullName]));
+  for (const entry of rows) {
+    if (!driverNames.has(entry.driverId)) driverNames.set(entry.driverId, entry.driver?.fullName || "Chofer sin nombre");
+  }
+  if (filters.driverId && !driverNames.has(filters.driverId)) driverNames.set(filters.driverId, "Chofer seleccionado");
+  const driverOptions = [...driverNames].sort((a, b) => a[1].localeCompare(b[1], "es"));
   const filteredEntries = rows.filter((entry) =>
     (!filters.driverId || entry.driverId === filters.driverId)
     && (!filters.kind || entry.kind === filters.kind)
-    && (!filters.status || entry.status === filters.status)
   );
   const downloadClose = async () => {
     setDownloading(true);
@@ -615,6 +581,7 @@ export default function DriverEntriesPage() {
     try {
       const query = new URLSearchParams({ month });
       if (filters.driverId) query.set("driverId", filters.driverId);
+      if (filters.kind) query.set("kind", filters.kind);
       const file = await apiFetch(`${endpoint}/cierre?${query}`, {
         responseType: "blob",
         headers: { Accept: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
@@ -636,12 +603,10 @@ export default function DriverEntriesPage() {
       <Link className="btn btn-outline-primary" to={`${path}/tarifas`}>Tarifas</Link>
       {month && <Link className="btn btn-outline-primary" to={`${path}/revision?${new URLSearchParams({ month, driverId: filters.driverId })}`}>Revisar viajes</Link>}
       <button type="button" className="btn btn-outline-primary" disabled={!month || downloading} onClick={downloadClose}>
-        {downloading ? "Preparando Excel…" : "Descargar cierre aprobado"}
+        {downloading ? "Preparando Excel…" : "Descargar cierre"}
       </button>
     </RecordListHeader>
-    <EntryFilters filters={filters} drivers={driverOptions} setFilters={(next) => {
-      setFilters(next.month === month ? next : { ...next, driverId: "" });
-    }} />
+    <EntryFilters filters={filters} drivers={driverOptions} setFilters={setFilters} />
     {!month && <p className="text-muted">Seleccioná un mes para ver las entradas.</p>}
     {downloadError && <p className="text-danger" role="alert">{downloadError}</p>}
     <DataError error={entries.error} retry={entries.refresh} />
@@ -650,7 +615,7 @@ export default function DriverEntriesPage() {
       <EntrySummary entries={filteredEntries} />
       <div className="card shadow-sm table-responsive">
       <table className="table align-middle mb-0">
-        <thead><tr><th>Fecha</th><th>Chofer</th><th>Tipo de ingreso</th><th>Viaje</th><th>Horas</th><th>Importe</th><th>Estado</th><th>Observaciones</th><th>Acciones</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Chofer</th><th>Tipo de ingreso</th><th>Viaje</th><th>Horas</th><th>Importe</th><th>Observaciones</th><th>Acciones</th></tr></thead>
         <tbody>
           {filteredEntries.map((entry) => <tr key={entry.id}>
             <td>{formatDate(entry.occurredAt)}{entry.hoursWorkedOn && entry.hoursWorkedOn !== entry.occurredAt &&
@@ -659,15 +624,14 @@ export default function DriverEntriesPage() {
             <td>{entry.trip ? tripLabel(entry.trip) : "—"}</td><td>{entry.hours != null ? entry.periodHours ?? entry.hours : "—"}</td>
             <td>{formatAmount(entry.periodAmount ?? entry.amount)}{entry.correctionCount > 0 &&
               <small className="d-block text-muted">{entry.correctionCount} {entry.correctionCount === 1 ? "corrección" : "correcciones"}</small>}</td>
-            <td>{statuses[entry.status]}</td><td>{entry.notes || "—"}</td>
+            <td>{entry.notes || "—"}</td>
             <td className="text-nowrap">
-              {editable && entry.status === "pending" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => editor.open(entry.id)}>Editar</button>}
-              {entry.status === "approved" && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setDetailId(entry.id)}>
+              <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setDetailId(entry.id)}>
                 {editable ? "Ver o corregir" : "Ver detalle"}
-              </button>}
+              </button>
             </td>
           </tr>)}
-          {!filteredEntries.length && <tr><td colSpan={9} className="text-muted">No hay entradas que coincidan con los filtros.</td></tr>}
+          {!filteredEntries.length && <tr><td colSpan={8} className="text-muted">No hay entradas que coincidan con los filtros.</td></tr>}
         </tbody>
       </table>
       </div>
