@@ -10,11 +10,17 @@ import useRecordEditor from "./useRecordEditor";
 const path = "/viaticos";
 const endpoint = "/api/viaticos";
 const types = {
-  allowance: "Viático",
-  hours: "Horas",
-  allowance_hours: "Viático + horas",
+  allowance: "Pago de viaje",
+  hours: "Horas extra sin importe por ruta",
+  allowance_hours: "Pago de viaje",
   trip_adjustment: "Ajuste de viaje",
 };
+const tripConcepts = [
+  { field: "mealCount", rate: "mealRate", kind: "meal", label: "Viático de comida", quantityLabel: "Cantidad de comidas (almuerzos y cenas)", unit: "comida", step: "1" },
+  { field: "overnightCount", rate: "overnightRate", kind: "overnight", label: "Pernocte", quantityLabel: "Cantidad de noches", unit: "noche", step: "1" },
+  { field: "presenceHours", rate: "presenceRate", kind: "presence", label: "Simple presencia", quantityLabel: "Horas de simple presencia", unit: "hora", step: "0.01" },
+];
+const subtotal = (quantity, rate) => Math.floor((Math.round(Number(quantity) * 100) * Math.round(Number(rate) * 100) + 50) / 100) / 100;
 const money = new Intl.NumberFormat("es-UY", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const duration = new Intl.NumberFormat("es-UY", { maximumFractionDigits: 2 });
 const formatAmount = (value) => value == null ? "—" : `$ ${money.format(value)}`;
@@ -71,7 +77,9 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const hasAllowance = form.kind !== "hours";
-  const hasHours = form.kind === "hours" || form.kind === "allowance_hours";
+  const isTripPayment = form.kind === "allowance";
+  const hasHours = form.kind === "hours" || (isTripPayment && Number(form.hours) > 0);
+  const hasPresence = isTripPayment && Number(form.presenceHours) > 0;
   const tripDate = hasAllowance ? form.occurredAt : form.tripDate;
   const canLookUpTrips = Boolean(form.driverId && tripDate);
   const tripQuery = new URLSearchParams({ driverId: form.driverId, date: tripDate });
@@ -86,13 +94,20 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   const hourlyRate = rates.hourlyRate;
   const missingAllowance = hasAllowance && selectedTrip && allowanceRate == null;
   const missingHourly = hasHours && hourlyRate == null;
+  const concepts = isTripPayment ? tripConcepts.map((item) => ({
+    ...item, quantity: Number(form[item.field]), unitRate: rates[item.rate],
+    amount: subtotal(form[item.field], rates[item.rate] ?? 0),
+  })) : [];
+  const missingConcepts = concepts.filter(({ quantity, unitRate }) => quantity > 0 && unitRate == null);
   const adjustmentValue = adjustment ? Number(form.adjustmentAmount) : 0;
   const calculationReady = (!hasAllowance || allowanceRate != null)
     && (!hasHours || (hourlyRate != null && Number(form.hours) > 0))
+    && !missingConcepts.length
     && (!adjustment || (Number.isFinite(adjustmentValue) && adjustmentValue !== 0));
   const hoursAmount = hasHours && !missingHourly && Number(form.hours) > 0
-    ? Math.floor((Math.round(Number(form.hours) * 100) * Math.round(Number(hourlyRate) * 100) + 50) / 100) / 100 : 0;
-  const total = (hasAllowance ? Number(allowanceRate) : 0) + hoursAmount + adjustmentValue;
+    ? subtotal(form.hours, hourlyRate) : 0;
+  const total = (hasAllowance ? Number(allowanceRate) : 0) + hoursAmount + adjustmentValue
+    + concepts.reduce((sum, item) => sum + item.amount, 0);
 
   const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
   const changeTripFilter = (name, value) => {
@@ -124,12 +139,16 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
       await apiFetch(endpoint, {
         method: "POST",
         body: {
-          ...form,
+          driverId: form.driverId,
+          occurredAt: form.occurredAt,
+          notes: form.notes,
+          kind: isTripPayment && hasHours ? "allowance_hours" : form.kind,
           status: "approved",
           tripId: form.tripId || null,
           tripDate: form.tripId ? tripDate : undefined,
           hours: hasHours ? form.hours : undefined,
-          hoursWorkedOn: hasHours ? (hasAllowance ? form.hoursWorkedOn : form.occurredAt) : undefined,
+          hoursWorkedOn: hasHours || hasPresence ? (hasAllowance ? form.hoursWorkedOn : form.occurredAt) : undefined,
+          ...Object.fromEntries(concepts.map(({ field }) => [field, form[field] || "0"])),
           adjustmentAmount: adjustment ? form.adjustmentAmount : undefined,
           requestId,
         },
@@ -162,7 +181,7 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
       </Field>
       <Field label="Tipo de ingreso">
         <select className="form-select" value={form.kind} onChange={(event) => changeKind(event.target.value)}>
-          {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          {["allowance", "hours", "trip_adjustment"].map((value) => <option key={value} value={value}>{types[value]}</option>)}
         </select>
       </Field>
       {!hasAllowance && <Field label="Fecha de carga del viaje (opcional)">
@@ -184,11 +203,16 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
         {!canLookUpTrips && <span className="form-text">Seleccioná un chofer y una fecha de carga.</span>}
         {trips.data && !allTrips.length && <span className="form-text">No hay viajes de este chofer con esa fecha de carga.</span>}
       </Field>
-      {hasAllowance && hasHours && <Field label="Fecha de las horas">
+      {concepts.map(({ field, quantityLabel, unitRate, unit, step, amount, quantity }) => <Field key={field} label={quantityLabel}>
+        <input className="form-control" type="number" min="0" max={step === "1" ? "999" : "999.99"} step={step}
+          value={form[field]} onChange={(event) => set(field, event.target.value)} />
+        {unitRate != null && <span className="form-text">{formatAmount(unitRate)} por {unit}{quantity > 0 && ` · Subtotal ${formatAmount(amount)}`}</span>}
+      </Field>)}
+      {hasAllowance && (hasHours || hasPresence) && <Field label="Fecha de las horas">
         <input className="form-control" type="date" value={form.hoursWorkedOn} required onChange={(event) => set("hoursWorkedOn", event.target.value)} />
       </Field>}
-      {hasHours && <Field label="Cantidad de horas">
-        <input className="form-control" type="number" min="0.01" max="999.99" step="0.01" required
+      {(isTripPayment || hasHours) && <Field label="Cantidad de horas extra">
+        <input className="form-control" type="number" min={isTripPayment ? "0" : "0.01"} max="999.99" step="0.01" required={!isTripPayment}
           value={form.hours} onChange={(event) => set("hours", event.target.value)} />
         {hourlyRate != null && <span className="form-text">{formatAmount(hourlyRate)} por hora</span>}
       </Field>}
@@ -198,13 +222,14 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
       </Field>}
       <Field label="Importe total">
         <input className="form-control" value={calculationReady ? formatAmount(total) : "—"} readOnly />
-        {hasAllowance && allowanceRate != null && <span className="form-text d-block">Viático {formatAmount(allowanceRate)}</span>}
-        {hasHours && hoursAmount > 0 && <span className="form-text d-block">Horas {formatAmount(hoursAmount)}</span>}
+        {hasAllowance && allowanceRate != null && <span className="form-text d-block">Importe por ruta {formatAmount(allowanceRate)}</span>}
+        {hasHours && hoursAmount > 0 && <span className="form-text d-block">Horas extra {formatAmount(hoursAmount)}</span>}
       </Field>
-      {(missingHourly || missingAllowance) && <div className="col-12">
+      {(missingHourly || missingAllowance || missingConcepts.length > 0) && <div className="col-12">
         <div className="alert alert-warning mb-0">
-          {missingAllowance && <div>Falta el viático para esta ruta.</div>}
+          {missingAllowance && <div>Falta configurar el importe para esta ruta.</div>}
           {missingHourly && <div>Falta el valor por hora.</div>}
+          {missingConcepts.map(({ field, label }) => <div key={field}>Falta configurar la tarifa de {label.toLowerCase()}.</div>)}
           <Link to={`${path}/tarifas`} target="_blank" rel="noopener">Abrir tarifario en otra pestaña</Link>
           <button className="btn btn-sm btn-outline-secondary ms-2" type="button" onClick={() => {
             refreshRates();
@@ -226,7 +251,8 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
   </form>;
 }
 
-function RateForm({ label, initial, onSave, hourly = false, editing = false }) {
+function RateForm({ label, initial, onSave, kind = "allowance", editing = false, amountLabel, saveLabel }) {
+  const isRoute = kind === "allowance";
   const [form, setForm] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -236,8 +262,8 @@ function RateForm({ label, initial, onSave, hourly = false, editing = false }) {
     setError("");
     setSaving(true);
     try {
-      const saved = await apiFetch(`${endpoint}/tarifas`, { method: "PUT", body: { kind: hourly ? "hourly" : "allowance", ...form } });
-      setForm(hourly ? { amount: saved.amount } : { origin: "", destination: "", amount: "" });
+      const saved = await apiFetch(`${endpoint}/tarifas`, { method: "PUT", body: { kind, ...form } });
+      setForm(isRoute ? { origin: "", destination: "", amount: "" } : { amount: saved.amount });
       toast.success("Tarifa guardada.");
       onSave();
     } catch (value) {
@@ -250,15 +276,15 @@ function RateForm({ label, initial, onSave, hourly = false, editing = false }) {
     <h2 className="h5 mb-3">{label}</h2>
     {error && <div className="alert alert-danger" role="alert">{error}</div>}
     <fieldset disabled={saving} className="row g-3">
-      {!hourly && <>
+      {isRoute && <>
         <Field label="Origen"><input className="form-control" required maxLength={255} readOnly={editing} value={form.origin} onChange={(event) => set("origin", event.target.value)} /></Field>
         <Field label="Destino"><input className="form-control" required maxLength={255} readOnly={editing} value={form.destination} onChange={(event) => set("destination", event.target.value)} /></Field>
       </>}
-      <Field label={hourly ? "Valor de la hora extra ($)" : "Importe del viático ($)"}>
+      <Field label={amountLabel || "Importe por ruta ($)"}>
         <input className="form-control" type="number" min="0.01" max="99999999.99" step="0.01" required
           value={form.amount} onChange={(event) => set("amount", event.target.value)} />
       </Field>
-      <div className="col-12"><button className="btn btn-primary">{saving ? "Guardando…" : hourly ? "Guardar valor por hora" : "Guardar viático"}</button></div>
+      <div className="col-12"><button className="btn btn-primary">{saving ? "Guardando…" : saveLabel || "Guardar importe por ruta"}</button></div>
     </fieldset>
   </form>;
 }
@@ -266,6 +292,10 @@ function RateForm({ label, initial, onSave, hourly = false, editing = false }) {
 function RatesScreen({ rates, editable }) {
   const [editing, setEditing] = useState(null);
   const data = rates.previous;
+  const fixed = [
+    { kind: "hourly", rate: "hourlyRate", label: "Hora extra", amountLabel: "Valor de la hora extra ($)", saveLabel: "Guardar valor por hora" },
+    ...tripConcepts.map(({ kind, rate, label, unit }) => ({ kind, rate, label, amountLabel: `Valor por ${unit} ($)`, saveLabel: `Guardar tarifa de ${label.toLowerCase()}` })),
+  ];
   return <>
     <div className="d-flex justify-content-between align-items-center gap-2 mb-4">
       <h1 className="h3 mb-0">Tarifas de viáticos</h1>
@@ -275,25 +305,27 @@ function RatesScreen({ rates, editable }) {
     {rates.loading && <p role="status">Cargando tarifas…</p>}
     {data && <>
       {editable ? <div className="row g-3 mb-4">
-        <div className="col-lg-4"><RateForm hourly label="Hora extra" initial={{ amount: data.hourlyRate ?? "" }} onSave={rates.refresh} /></div>
-        <div className="col-lg-8">
-          <RateForm key={editing ? routeLabel(editing) : "new"} label={editing ? "Editar viático por ruta" : "Nuevo viático por ruta"}
+        {fixed.map(({ rate, ...item }) => <div className="col-sm-6 col-xl-3" key={item.kind}>
+          <RateForm {...item} initial={{ amount: data[rate] ?? "" }} onSave={rates.refresh} />
+        </div>)}
+        <div className="col-12">
+          <RateForm key={editing ? routeLabel(editing) : "new"} label={editing ? "Editar importe por ruta" : "Nuevo importe por ruta"}
             editing={Boolean(editing)} initial={editing || { origin: "", destination: "", amount: "" }} onSave={() => {
               setEditing(null);
               rates.refresh();
             }} />
           {editing && <button type="button" className="btn btn-link px-0" onClick={() => setEditing(null)}>Volver a nueva tarifa</button>}
         </div>
-      </div> : <p>Hora extra: {data.hourlyRate == null ? "—" : formatAmount(data.hourlyRate)}</p>}
+      </div> : <ul>{fixed.map(({ rate, label }) => <li key={rate}>{label} · {formatAmount(data[rate])}</li>)}</ul>}
       <div className="card shadow-sm table-responsive">
         <table className="table align-middle mb-0">
-          <thead><tr><th>Origen</th><th>Destino</th><th>Viático</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Origen</th><th>Destino</th><th>Importe por ruta</th><th>Acciones</th></tr></thead>
           <tbody>
             {data.allowances.map((rate) => <tr key={JSON.stringify([rate.origin, rate.destination])}>
               <td>{rate.origin}</td><td>{rate.destination}</td><td>{formatAmount(rate.amount)}</td>
               <td>{editable && <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setEditing(rate)}>Editar</button>}</td>
             </tr>)}
-            {!data.allowances.length && <tr><td colSpan={4} className="text-muted">Todavía no hay viáticos configurados.</td></tr>}
+            {!data.allowances.length && <tr><td colSpan={4} className="text-muted">Todavía no hay importes por ruta configurados.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -304,6 +336,7 @@ function RatesScreen({ rates, editable }) {
 const emptyForm = {
   driverId: "", occurredAt: "", kind: "allowance", tripId: "", tripDate: "",
   hours: "", hoursWorkedOn: "", notes: "", adjustmentAmount: "",
+  mealCount: "", overnightCount: "", presenceHours: "",
 };
 const emptyListFilters = { driverId: "", kind: "" };
 const defaultFilters = () => ({ month: today().slice(0, 7), ...emptyListFilters });
@@ -324,7 +357,7 @@ function EntryFilters({ filters, setFilters, drivers }) {
       <Field label="Tipo de ingreso" className="col-12 col-sm-6 col-xl-3">
         <select className="form-select" value={filters.kind} onChange={change("kind")}>
           <option value="">Todos los tipos</option>
-          {Object.entries(types).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+          {["allowance", "hours", "trip_adjustment"].map((kind) => <option key={kind} value={kind}>{types[kind]}</option>)}
         </select>
       </Field>
     </div>
@@ -405,7 +438,7 @@ function TripReview({ month, driverId, editable }) {
     {trips.loading && <p role="status">Cargando viajes…</p>}
     {trips.data && <>
       <p className="text-muted">
-        {missing.length} sin registrar · {rows.filter((trip) => trip.entry).length} registrados · {rows.filter((trip) => trip.decision).length} sin viático
+        {missing.length} sin registrar · {rows.filter((trip) => trip.entry).length} registrados · {rows.filter((trip) => trip.decision).length} sin importe por ruta
       </p>
       <div className="card shadow-sm table-responsive">
         <table className="table align-middle mb-0">
@@ -415,17 +448,17 @@ function TripReview({ month, driverId, editable }) {
               <td><Link to={`/viajes/${trip.id}`}>{tripLabel(trip)}</Link></td>
               <td>{trip.driver?.fullName || "—"}</td>
               <td>{tripStatuses[trip.status] || trip.status}</td>
-              <td>{trip.entry ? "Registrado" : trip.decision ? "Sin viático" : "Sin registrar"}{trip.decision &&
+              <td>{trip.entry ? "Registrado" : trip.decision ? "Sin importe por ruta" : "Sin registrar"}{trip.decision &&
                 <small className="d-block text-muted">{trip.decision.reason} · {trip.decision.authorName}</small>}</td>
               <td>{trip.allowanceRate == null ? "Sin tarifa" : formatAmount(trip.allowanceRate)}</td>
               <td>{editable && !trip.entry && <div className="d-flex flex-wrap gap-1">
                 {!trip.decision && (trip.allowanceRate != null
                   ? <Link className="btn btn-sm btn-outline-primary" to={`${path}/nuevo?${new URLSearchParams({
                     driverId: trip.driverId, date: trip.departureAt, tripId: trip.id,
-                  })}`}>Cargar viático</Link>
+                  })}`}>Cargar importe por ruta</Link>
                   : <Link className="btn btn-sm btn-outline-secondary" to={`${path}/tarifas`}>Ver tarifas</Link>)}
                 <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => openDecision(trip)}>
-                  {trip.decision ? "Reabrir revisión" : "Marcar sin viático"}
+                  {trip.decision ? "Reabrir revisión" : "Marcar sin importe por ruta"}
                 </button>
               </div>}</td>
             </tr>)}
@@ -436,7 +469,7 @@ function TripReview({ month, driverId, editable }) {
     </>}
     {decision && <Modal show onHide={() => setDecision(null)} aria-labelledby="trip-review-dialog-title">
       <Modal.Header closeButton closeLabel="Cerrar"><Modal.Title id="trip-review-dialog-title">
-        {decision.decision ? "Reabrir revisión" : "Marcar sin viático"}
+        {decision.decision ? "Reabrir revisión" : "Marcar sin importe por ruta"}
       </Modal.Title></Modal.Header>
       <Modal.Body>
         <p>{tripLabel(decision)}</p>
@@ -489,7 +522,13 @@ function EntryDetail({ id, editable, onClose, onCorrected }) {
       {row && <>
         <p><strong>{row.driver?.fullName}</strong> · {types[row.kind]} · {formatDate(row.occurredAt)}</p>
         {row.trip && <p>{tripLabel(row.trip)}</p>}
-        {row.hoursWorkedOn && <p>Fecha de las horas {formatDate(row.hoursWorkedOn)} · {duration.format(row.hours)} h</p>}
+        {row.hoursWorkedOn && <p>Fecha de las horas {formatDate(row.hoursWorkedOn)}</p>}
+        <ul className="list-unstyled">
+          {row.allowanceAmount != null && <li>Importe por ruta · {formatAmount(row.allowanceAmount)}</li>}
+          {tripConcepts.filter(({ field }) => Number(row[field]) > 0).map(({ field, label, rate, unit }) =>
+            <li key={field}>{label} · {duration.format(row[field])} × {formatAmount(row[rate])} por {unit} · {formatAmount(subtotal(row[field], row[rate]))}</li>)}
+          {row.hours != null && <li>Hora extra · {duration.format(row.hours)} h · {formatAmount(subtotal(row.hours, row.hourlyRate))}</li>}
+        </ul>
         <dl className="row mb-3">
           <dt className="col-7">Importe original</dt><dd className="col-5">{formatAmount(row.amount)}</dd>
           <dt className="col-7">Total con correcciones</dt><dd className="col-5">{formatAmount(corrected)}</dd>
@@ -573,7 +612,7 @@ export default function DriverEntriesPage() {
   const driverOptions = [...driverNames].sort((a, b) => a[1].localeCompare(b[1], "es"));
   const filteredEntries = rows.filter((entry) =>
     (!filters.driverId || entry.driverId === filters.driverId)
-    && (!filters.kind || entry.kind === filters.kind)
+    && (!filters.kind || entry.kind === filters.kind || (filters.kind === "allowance" && entry.kind === "allowance_hours"))
   );
   const downloadClose = async () => {
     setDownloading(true);
