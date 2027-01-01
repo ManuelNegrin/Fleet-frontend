@@ -106,8 +106,13 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
     && (!adjustment || (Number.isFinite(adjustmentValue) && adjustmentValue !== 0));
   const hoursAmount = hasHours && !missingHourly && Number(form.hours) > 0
     ? subtotal(form.hours, hourlyRate) : 0;
-  const total = (hasAllowance ? Number(allowanceRate) : 0) + hoursAmount + adjustmentValue
+  const routeAmount = hasAllowance && allowanceRate != null ? Number(allowanceRate) : 0;
+  const total = routeAmount + hoursAmount + adjustmentValue
     + concepts.reduce((sum, item) => sum + item.amount, 0);
+  const hasPricedConcept = routeAmount > 0 || hoursAmount > 0
+    || concepts.some(({ quantity, unitRate }) => quantity > 0 && unitRate != null)
+    || (adjustment && adjustmentValue !== 0);
+  const showPartial = hasPricedConcept && !calculationReady;
 
   const set = (name, value) => setForm((current) => ({ ...current, [name]: value }));
   const changeTripFilter = (name, value) => {
@@ -221,7 +226,11 @@ function EntryForm({ editor, drivers, rates, ratesLoading, refreshRates, onSaved
           value={form.adjustmentAmount} onChange={(event) => set("adjustmentAmount", event.target.value)} />
       </Field>}
       <Field label="Importe total">
-        <input className="form-control" value={calculationReady ? formatAmount(total) : "—"} readOnly />
+        <input className="form-control" value={calculationReady || showPartial ? formatAmount(total) : "—"} readOnly />
+        {showPartial && <span className="form-text d-block" role="status">
+          Total parcial. {hasAllowance && !selectedTrip ? "Seleccioná el viaje para sumar el importe por ruta."
+            : "Completá los conceptos pendientes para ver el total final."}
+        </span>}
         {hasAllowance && allowanceRate != null && <span className="form-text d-block">Importe por ruta {formatAmount(allowanceRate)}</span>}
         {hasHours && hoursAmount > 0 && <span className="form-text d-block">Horas extra {formatAmount(hoursAmount)}</span>}
       </Field>

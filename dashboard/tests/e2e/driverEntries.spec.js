@@ -85,6 +85,13 @@ test("cada tipo calcula el importe con sus propios campos y guarda el ajuste por
   await expect(driverField).toHaveValue("");
   await expect(dateField).toHaveValue("");
   await expect(tripField).toBeDisabled();
+  const preview = page.getByRole("textbox", { name: /^Importe total/ });
+  const meals = page.getByRole("spinbutton", { name: /Cantidad de comidas/ });
+  await meals.fill("2");
+  await expect(preview).toHaveValue("$ 300,00");
+  await expect(page.getByText(/Total parcial/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Guardar entrada" })).toBeDisabled();
+  await meals.fill("");
   await driverField.selectOption(driver.id);
   await expect(tripField).toBeDisabled();
   await dateField.fill(trip.departureAt);
